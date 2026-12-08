@@ -1,0 +1,10 @@
+{
+  "name": "@yituo-work/core",
+  "version": "0.1.0",
+  "description": "易拓·Work 无头代理内核（零 Electron/DOM 依赖）",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "mode": "offline-apiyituo-sim",
+  "generatedAt": "2026-12-08T05:48:42.231Z",
+  "aggregates": [
+    {
+      "strategy": "pure",
+      "passCount": 5,
+      "totalTasks": 5,
+      "passRate": "100%",
+      "totalReworkTurns": 5,
+      "avgTokensPerTask": 12579,
+      "avgHandoffOverheadTokens": 0,
+      "avgSwitchTtftMs": 1.27
+    },
+    {
+      "strategy": "working-memory",
+      "passCount": 5,
+      "totalTasks": 5,
+      "passRate": "100%",
+      "totalReworkTurns": 0,
+      "avgTokensPerTask": 10701,
+      "avgHandoffOverheadTokens": 0,
+      "avgSwitchTtftMs": 0.71
+    },
+    {
+      "strategy": "handoff-brief",
+      "passCount": 5,
+      "totalTasks": 5,
+      "passRate": "100%",
+      "totalReworkTurns": 0,
+      "avgTokensPerTask": 11318,
+      "avgHandoffOverheadTokens": 1246,
+      "avgSwitchTtftMs": 1.21
+    }
+  ],
+  "details": [
+    {
+      "taskId": "task-01-retry-backoff",
+      "strategy": "pure",
+      "relayOrder": "codex → claude → deepseek",
+      "unitTestPassed": true,
+      "reworkTurns": 1,
+      "totalTurns": 7,
+      "totalTokens": 13360,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 3.34,
+      "totalMs": 71
+    },
+    {
+      "taskId": "task-02-sse-frame",
+      "strategy": "pure",
+      "relayOrder": "claude → deepseek → codex",
+      "unitTestPassed": true,
+      "reworkTurns": 1,
+      "totalTurns": 7,
+      "totalTokens": 13565,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 1.1,
+      "totalMs": 56
+    },
+    {
+      "taskId": "task-03-token-router",
+      "strategy": "pure",
+      "relayOrder": "deepseek → codex → claude",
+      "unitTestPassed": true,
+      "reworkTurns": 1,
+      "totalTurns": 7,
+      "totalTokens": 11914,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.58,
+      "totalMs": 39
+    },
+    {
+      "taskId": "task-04-path-guard",
+      "strategy": "pure",
+      "relayOrder": "codex → deepseek → claude",
+      "unitTestPassed": true,
+      "reworkTurns": 1,
+      "totalTurns": 7,
+      "totalTokens": 11701,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.57,
+      "totalMs": 42
+    },
+    {
+      "taskId": "task-05-diff-stats",
+      "strategy": "pure",
+      "relayOrder": "claude → codex → deepseek",
+      "unitTestPassed": true,
+      "reworkTurns": 1,
+      "totalTurns": 7,
+      "totalTokens": 12356,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.76,
+      "totalMs": 40
+    },
+    {
+      "taskId": "task-01-retry-backoff",
+      "strategy": "working-memory",
+      "relayOrder": "codex → claude → deepseek",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 11392,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.59,
+      "totalMs": 42
+    },
+    {
+      "taskId": "task-02-sse-frame",
+      "strategy": "working-memory",
+      "relayOrder": "claude → deepseek → codex",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 11470,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.68,
+      "totalMs": 41
+    },
+    {
+      "taskId": "task-03-token-router",
+      "strategy": "working-memory",
+      "relayOrder": "deepseek → codex → claude",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 10097,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 1.05,
+      "totalMs": 41
+    },
+    {
+      "taskId": "task-04-path-guard",
+      "strategy": "working-memory",
+      "relayOrder": "codex → deepseek → claude",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 10225,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.61,
+      "totalMs": 40
+    },
+    {
+      "taskId": "task-05-diff-stats",
+      "strategy": "working-memory",
+      "relayOrder": "claude → codex → deepseek",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 10322,
+      "handoffExtraTokens": 0,
+      "avgSwitchTtftMs": 0.6,
+      "totalMs": 39
+    },
+    {
+      "taskId": "task-01-retry-backoff",
+      "strategy": "handoff-brief",
+      "relayOrder": "codex → claude → deepseek",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 12010,
+      "handoffExtraTokens": 1264,
+      "avgSwitchTtftMs": 1.16,
+      "totalMs": 40
+    },
+    {
+      "taskId": "task-02-sse-frame",
+      "strategy": "handoff-brief",
+      "relayOrder": "claude → deepseek → codex",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 12083,
+      "handoffExtraTokens": 1213,
+      "avgSwitchTtftMs": 1.12,
+      "totalMs": 41
+    },
+    {
+      "taskId": "task-03-token-router",
+      "strategy": "handoff-brief",
+      "relayOrder": "deepseek → codex → claude",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 10727,
+      "handoffExtraTokens": 1266,
+      "avgSwitchTtftMs": 1.1,
+      "totalMs": 42
+    },
+    {
+      "taskId": "task-04-path-guard",
+      "strategy": "handoff-brief",
+      "relayOrder": "codex → deepseek → claude",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 10843,
+      "handoffExtraTokens": 1255,
+      "avgSwitchTtftMs": 1.09,
+      "totalMs": 44
+    },
+    {
+      "taskId": "task-05-diff-stats",
+      "strategy": "handoff-brief",
+      "relayOrder": "claude → codex → deepseek",
+      "unitTestPassed": true,
+      "reworkTurns": 0,
+      "totalTurns": 6,
+      "totalTokens": 10927,
+      "handoffExtraTokens": 1234,
+      "avgSwitchTtftMs": 1.56,
+      "totalMs": 45
+    }
+  ]
+}

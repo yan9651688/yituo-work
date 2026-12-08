@@ -1,0 +1,9 @@
+{
+  "name": "pstack",
+  "displayName": "Pstack",
+  "version": "0.15.50-yituo",
+  "license": "MIT",
+  "author": "Lauren Tan",
+  "homepage": "https://github.com/cursor/plugins/tree/main/pstack",
+  "description": "精选自 cursor/plugins/pstack 的严谨工程工作流，已针对易拓·Work 四原子工具适配。"
+}

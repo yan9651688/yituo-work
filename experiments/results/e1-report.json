@@ -1,0 +1,245 @@
+{
+  "mode": "offline-apiyituo-sim",
+  "generatedAt": "2026-12-08T05:48:41.496Z",
+  "benchmarks": [
+    {
+      "vendor": "codex",
+      "modelId": "gpt-5.4",
+      "strategy": "native",
+      "protocol": "openai-responses",
+      "httpStatuses": [
+        200,
+        200
+      ],
+      "errorRate": 0,
+      "reasoningFidelity": true,
+      "toolCallStable": true,
+      "cacheReadTokensRound2": 576,
+      "cacheHitRatioRound2": 0.719,
+      "avgTtftMs": 9.06
+    },
+    {
+      "vendor": "codex",
+      "modelId": "gpt-5.4",
+      "strategy": "unified-chat",
+      "protocol": "openai-chat",
+      "httpStatuses": [
+        400
+      ],
+      "errorRate": 1,
+      "reasoningFidelity": false,
+      "toolCallStable": false,
+      "cacheReadTokensRound2": 0,
+      "cacheHitRatioRound2": 0,
+      "avgTtftMs": 0,
+      "firstError": "400: {\"message\":\"codex channel: /v1/chat/completions endpoint not supported\",\"type\":\"invalid_request_error\"}"
+    },
+    {
+      "vendor": "claude",
+      "modelId": "claude-sonnet-4-6",
+      "strategy": "native",
+      "protocol": "anthropic-messages",
+      "httpStatuses": [
+        200,
+        200
+      ],
+      "errorRate": 0,
+      "reasoningFidelity": true,
+      "toolCallStable": true,
+      "cacheReadTokensRound2": 602,
+      "cacheHitRatioRound2": 0.779,
+      "avgTtftMs": 2.73
+    },
+    {
+      "vendor": "claude",
+      "modelId": "claude-sonnet-4-6",
+      "strategy": "unified-chat",
+      "protocol": "openai-chat",
+      "httpStatuses": [
+        200,
+        200
+      ],
+      "errorRate": 0,
+      "reasoningFidelity": false,
+      "toolCallStable": false,
+      "cacheReadTokensRound2": 0,
+      "cacheHitRatioRound2": 0,
+      "avgTtftMs": 0.77
+    },
+    {
+      "vendor": "deepseek",
+      "modelId": "deepseek-v4.1",
+      "strategy": "native",
+      "protocol": "deepseek-chat",
+      "httpStatuses": [
+        200,
+        200
+      ],
+      "errorRate": 0,
+      "reasoningFidelity": true,
+      "toolCallStable": true,
+      "cacheReadTokensRound2": 520,
+      "cacheHitRatioRound2": 0.699,
+      "avgTtftMs": 0.94
+    },
+    {
+      "vendor": "deepseek",
+      "modelId": "deepseek-v4.1",
+      "strategy": "unified-chat",
+      "protocol": "openai-chat",
+      "httpStatuses": [
+        200,
+        200
+      ],
+      "errorRate": 0,
+      "reasoningFidelity": false,
+      "toolCallStable": true,
+      "cacheReadTokensRound2": 510,
+      "cacheHitRatioRound2": 0.7,
+      "avgTtftMs": 0.55
+    }
+  ],
+  "switchResults": [
+    {
+      "pathName": "1. Codex → Claude",
+      "steps": [
+        {
+          "step": "1:codex",
+          "modelId": "gpt-5.4",
+          "protocol": "openai-responses",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "2:claude",
+          "modelId": "claude-sonnet-4-6",
+          "protocol": "anthropic-messages",
+          "httpStatus": 200,
+          "stopReason": "stop"
+        }
+      ],
+      "allHttp200": true
+    },
+    {
+      "pathName": "2. Claude → DeepSeek(v4.1)",
+      "steps": [
+        {
+          "step": "1:claude",
+          "modelId": "claude-sonnet-4-6",
+          "protocol": "anthropic-messages",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "2:deepseek",
+          "modelId": "deepseek-v4.1",
+          "protocol": "deepseek-chat",
+          "httpStatus": 200,
+          "stopReason": "stop"
+        }
+      ],
+      "allHttp200": true
+    },
+    {
+      "pathName": "3. DeepSeek(v4.1) → Codex",
+      "steps": [
+        {
+          "step": "1:deepseek",
+          "modelId": "deepseek-v4.1",
+          "protocol": "deepseek-chat",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "2:codex",
+          "modelId": "gpt-5.4",
+          "protocol": "openai-responses",
+          "httpStatus": 200,
+          "stopReason": "stop"
+        }
+      ],
+      "allHttp200": true
+    },
+    {
+      "pathName": "4. Codex → Claude → Codex（切走再切回原厂商）",
+      "steps": [
+        {
+          "step": "1:codex",
+          "modelId": "gpt-5.4",
+          "protocol": "openai-responses",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "2:claude",
+          "modelId": "claude-sonnet-4-6",
+          "protocol": "anthropic-messages",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "3:codex",
+          "modelId": "gpt-5.4",
+          "protocol": "openai-responses",
+          "httpStatus": 200,
+          "stopReason": "stop"
+        }
+      ],
+      "allHttp200": true
+    },
+    {
+      "pathName": "5. Claude → DeepSeek(v4.1) → Claude（切走再切回原厂商）",
+      "steps": [
+        {
+          "step": "1:claude",
+          "modelId": "claude-sonnet-4-6",
+          "protocol": "anthropic-messages",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "2:deepseek",
+          "modelId": "deepseek-v4.1",
+          "protocol": "deepseek-chat",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "3:claude",
+          "modelId": "claude-sonnet-4-6",
+          "protocol": "anthropic-messages",
+          "httpStatus": 200,
+          "stopReason": "stop"
+        }
+      ],
+      "allHttp200": true
+    },
+    {
+      "pathName": "6. 工具执行中断后立刻切模型（Codex[工具中断] → DeepSeek → Claude）",
+      "steps": [
+        {
+          "step": "1:codex",
+          "modelId": "gpt-5.4",
+          "protocol": "openai-responses",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "2:deepseek",
+          "modelId": "deepseek-v4.1",
+          "protocol": "deepseek-chat",
+          "httpStatus": 200,
+          "stopReason": "toolUse"
+        },
+        {
+          "step": "3:claude",
+          "modelId": "claude-sonnet-4-6",
+          "protocol": "anthropic-messages",
+          "httpStatus": 200,
+          "stopReason": "stop"
+        }
+      ],
+      "allHttp200": true
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build & Release artifacts
+out/
+dist/
+.dist/
+release/
+*.dmg
+*.zip
+*.exe
+*.blockmap
+
+# Test & Playwright outputs
+test-results/
+playwright-report/
+coverage/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+!.env.example

@@ -1,0 +1,7 @@
+{
+  "id": "service-bell",
+  "displayName": "叮铃",
+  "description": "原创黄铜按铃，配青绿小底座和短脚，工作时会按自己的铃钮。",
+  "spritesheetPath": "spritesheet.webp",
+  "spriteVersionNumber": 1
+}

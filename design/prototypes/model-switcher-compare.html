@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型切换器对比 — 易拓·Work</title>
+  <style>
+    :root {
+      --bg-canvas: #f7f7f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f2f4;
+      --bg-hover: #eceef1;
+      --bg-active: #e7e9ed;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text-primary: #111318;
+      --text-secondary: #5c6370;
+      --text-muted: #8b92a0;
+      --accent: #111318;
+      --accent-fg: #ffffff;
+      --dot-codex: #10a37f;
+      --dot-claude: #c96442;
+      --dot-deepseek: #3b6ef5;
+      --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.05);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #141517;
+      --bg-surface: #1c1d21;
+      --bg-subtle: #24262b;
+      --bg-hover: #2a2c32;
+      --bg-active: #31343b;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f2f3f5;
+      --text-secondary: #a1a7b3;
+      --text-muted: #6f7582;
+      --accent: #f2f3f5;
+      --accent-fg: #141517;
+      --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      padding: 20px 28px 32px;
+      transition: background 180ms var(--ease), color 180ms var(--ease);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+
+    .topbar {
+      max-width: 1340px;
+      margin: 0 auto 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+    .theme-toggle {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .theme-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+    .theme-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .grid {
+      max-width: 1340px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .stage {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px 22px;
+      display: flex;
+      flex-direction: column;
+      min-height: 670px;
+      justify-content: space-between;
+    }
+    .stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .stage-title { font-size: 13px; font-weight: 600; }
+    .tag {
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .tag.rec {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+      font-weight: 500;
+    }
+
+    /* 时间线里的跨模型切换分割线预览 */
+    .timeline-preview {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 14px;
+      padding-bottom: 16px;
+    }
+    .msg-bubble {
+      font-size: 13px;
+      color: var(--text-primary);
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bg-subtle);
+      max-width: 82%;
+      align-self: flex-end;
+    }
+    .handoff-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin: 4px 0;
+    }
+    .handoff-divider::before,
+    .handoff-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+    .handoff-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+    }
+
+    /* 弹出层 */
+    .popover-anchor { position: relative; }
+    .popover {
+      width: 348px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-popover);
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .pop-search {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .pop-search input {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 12.5px;
+    }
+    .pop-search input::placeholder { color: var(--text-muted); }
+
+    .group-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 8px 12px 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .dot.codex { background: var(--dot-codex); }
+    .dot.claude { background: var(--dot-claude); }
+    .dot.deepseek { background: var(--dot-deepseek); }
+
+    .model-list { padding: 4px 6px 6px; max-height: 280px; overflow-y: auto; }
+    .model-row {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      text-align: left;
+      transition: background 120ms var(--ease);
+    }
+    .model-row:hover { background: var(--bg-hover); }
+    .model-row.selected { background: var(--bg-active); }
+    .model-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .model-name {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .model-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .token-chip {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+    .check { font-size: 12px; color: var(--text-primary); width: 12px; text-align: center; }
+
+    /* 方案 1B 顶部厂商分段 + 底部令牌切换 */
+    .vendor-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 8px 8px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .vendor-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 130ms var(--ease), color 130ms var(--ease);
+    }
+    .vendor-tab.active {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .token-filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-canvas);
+      overflow-x: auto;
+    }
+    .token-pill {
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .token-pill.active {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+      background: var(--bg-active);
+    }
+
+    .pop-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
+    }
+    .effort-seg {
+      display: inline-flex;
+      gap: 2px;
+      background: var(--bg-subtle);
+      padding: 2px;
+      border-radius: 7px;
+    }
+    .effort-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .effort-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    }
+    .add-token-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .add-token-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+    /* 底部悬浮 Composer */
+    .composer {
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      padding: 12px 12px 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    }
+    .composer-input {
+      font-size: 13px;
+      color: var(--text-muted);
+      min-height: 28px;
+      margin-bottom: 10px;
+    }
+    .composer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .composer-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ctrl-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .ctrl-pill .sub { color: var(--text-muted); font-size: 11px; }
+    .send-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: var(--accent-fg);
+      font-size: 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>模型切换器对比</h1>
+    <div class="theme-toggle" role="group" aria-label="主题">
+      <button class="theme-btn active" data-set-theme="light">浅色</button>
+      <button class="theme-btn" data-set-theme="dark">深色</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- 方案 1A -->
+    <section class="stage" id="stage-1a">
+      <div class="stage-head">
+        <span class="stage-title">方案 1A · 单列分组</span>
+        <span class="tag rec">推荐</span>
+      </div>
+
+      <div class="timeline-preview">
+        <div class="msg-bubble">已定位 retry.ts 边界缺陷，交由下一模型完成修改</div>
+        <div class="handoff-divider">
+          <span class="handoff-pill" id="divider-1a"><span class="dot claude"></span><span>切换至 claude-sonnet-4-6 · Claude 专组</span></span>
+        </div>
+
+        <div class="popover-anchor">
+          <div class="popover">
+            <div class="pop-search">
+              <input id="search-1a" type="text" placeholder="搜索模型或令牌..." />
+            </div>
+            <div class="model-list" id="list-1a"></div>
+            <div class="pop-footer">
+              <div class="effort-seg" data-effort-group="1a">
+                <button class="effort-btn" data-effort="low">低</button>
+                <button class="effort-btn" data-effort="medium">中</button>
+                <button class="effort-btn active" data-effort="high">高</button>
+                <button class="effort-btn" data-effort="max">极高</button>
+              </div>
+              <button class="add-token-btn" type="button">+ 补齐令牌</button>
+            </div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-input">输入任务，随时切换模型接力...</div>
+            <div class="composer-bar">
+              <div class="composer-controls">
+                <button class="ctrl-pill" id="trigger-1a" type="button"></button>
+                <span class="ctrl-pill" style="background:transparent"><span class="sub" id="effort-label-1a">推理 · 高</span></span>
+              </div>
+              <button class="send-btn" type="button" aria-label="发送">↑</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 方案 1B -->
+    <section class="stage" id="stage-1b">
+      <div class="stage-head">
+        <span class="stage-title">方案 1B · 厂商分段</span>
+        <span class="tag">备选</span>
+      </div>
+
+      <div class="timeline-preview">
+        <div class="msg-bubble">已定位 retry.ts 边界缺陷，交由下一模型完成修改</div>
+        <div class="handoff-divider">
+          <span class="handoff-pill" id="divider-1b"><span class="dot deepseek"></span><span>切换至 deepseek-v4.1 · DeepSeek 专组</span></span>
+        </div>
+
+        <div class="popover-anchor">
+          <div class="popover">
+            <div class="vendor-tabs" id="tabs-1b">
+              <button class="vendor-tab" data-vendor="codex"><span class="dot codex"></span>Codex</button>
+              <button class="vendor-tab" data-vendor="claude"><span class="dot claude"></span>Claude</button>
+              <button class="vendor-tab active" data-vendor="deepseek"><span class="dot deepseek"></span>DeepSeek</button>
+            </div>
+            <div class="model-list" id="list-1b"></div>
+            <div class="token-filter-bar" id="tokens-1b">
+              <button class="token-pill active" data-token="all">全部令牌</button>
+              <button class="token-pill" data-token="默认令牌">默认令牌</button>
+              <button class="token-pill" data-token="Claude 专组">Claude 专组</button>
+              <button class="token-pill" data-token="DeepSeek 专组">DeepSeek 专组</button>
+            </div>
+            <div class="pop-footer">
+              <div class="effort-seg" data-effort-group="1b">
+                <button class="effort-btn" data-effort="low">低</button>
+                <button class="effort-btn" data-effort="medium">中</button>
+                <button class="effort-btn active" data-effort="high">高</button>
+                <button class="effort-btn" data-effort="max">极高</button>
+              </div>
+              <button class="add-token-btn" type="button">+ 补齐令牌</button>
+            </div>
+          </div>
+
+          <div class="composer">
+            <div class="composer-input">输入任务，随时切换模型接力...</div>
+            <div class="composer-bar">
+              <div class="composer-controls">
+                <button class="ctrl-pill" id="trigger-1b" type="button"></button>
+                <span class="ctrl-pill" style="background:transparent"><span class="sub" id="effort-label-1b">推理 · 高</span></span>
+              </div>
+              <button class="send-btn" type="button" aria-label="发送">↑</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const MODELS = [
+      { id: 'gpt-5.4', vendor: 'codex', vendorLabel: 'Codex', token: '默认令牌' },
+      { id: 'gpt-5.4-mini', vendor: 'codex', vendorLabel: 'Codex', token: '默认令牌' },
+      { id: 'claude-sonnet-4-6', vendor: 'claude', vendorLabel: 'Claude', token: 'Claude 专组' },
+      { id: 'claude-opus-4-6', vendor: 'claude', vendorLabel: 'Claude', token: 'Claude 专组' },
+      { id: 'deepseek-v4.1', vendor: 'deepseek', vendorLabel: 'DeepSeek', token: 'DeepSeek 专组' },
+      { id: 'deepseek-v4-pro', vendor: 'deepseek', vendorLabel: 'DeepSeek', token: '默认令牌' },
+    ]
+    const EFFORT_TEXT = { low: '低', medium: '中', high: '高', max: '极高' }
+
+    let selA = MODELS[2]
+    let selB = MODELS[4]
+    let tabB = 'deepseek'
+    let tokenFilterB = 'all'
+
+    function renderA(query = '') {
+      const q = query.trim().toLowerCase()
+      const container = document.getElementById('list-1a')
+      container.innerHTML = ''
+      const vendors = [
+        ['codex', 'Codex'],
+        ['claude', 'Claude'],
+        ['deepseek', 'DeepSeek'],
+      ]
+      for (const [v, label] of vendors) {
+        const items = MODELS.filter((m) => m.vendor === v && (!q || m.id.toLowerCase().includes(q) || m.token.toLowerCase().includes(q)))
+        if (!items.length) continue
+        const head = document.createElement('div')
+        head.className = 'group-label'
+        head.innerHTML = `<span class="dot ${v}"></span><span>${label}</span>`
+        container.appendChild(head)
+        for (const m of items) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = `model-row ${selA.id === m.id ? 'selected' : ''}`
+          btn.innerHTML = `
+            <span class="model-left"><span class="model-name">${m.id}</span></span>
+            <span class="model-right">
+              <span class="token-chip">${m.token}</span>
+              <span class="check">${selA.id === m.id ? '✓' : ''}</span>
+            </span>`
+          btn.onclick = () => { selA = m; renderA(document.getElementById('search-1a').value) }
+          container.appendChild(btn)
+        }
+      }
+      document.getElementById('trigger-1a').innerHTML = `<span class="dot ${selA.vendor}"></span><span>${selA.id}</span><span class="sub">· ${selA.token}</span>`
+      document.getElementById('divider-1a').innerHTML = `<span class="dot ${selA.vendor}"></span><span>切换至 ${selA.id} · ${selA.token}</span>`
+    }
+
+    function renderB() {
+      const container = document.getElementById('list-1b')
+      container.innerHTML = ''
+      const items = MODELS.filter((m) => m.vendor === tabB && (tokenFilterB === 'all' || m.token === tokenFilterB))
+      for (const m of items) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = `model-row ${selB.id === m.id ? 'selected' : ''}`
+        btn.innerHTML = `
+          <span class="model-left"><span class="dot ${m.vendor}"></span><span class="model-name">${m.id}</span></span>
+          <span class="model-right">
+            <span class="token-chip">${m.token}</span>
+            <span class="check">${selB.id === m.id ? '✓' : ''}</span>
+          </span>`
+        btn.onclick = () => { selB = m; renderB() }
+        container.appendChild(btn)
+      }
+      document.getElementById('trigger-1b').innerHTML = `<span class="dot ${selB.vendor}"></span><span>${selB.id}</span><span class="sub">· ${selB.token}</span>`
+      document.getElementById('divider-1b').innerHTML = `<span class="dot ${selB.vendor}"></span><span>切换至 ${selB.id} · ${selB.token}</span>`
+    }
+
+    document.getElementById('search-1a').addEventListener('input', (e) => renderA(e.target.value))
+    document.querySelectorAll('#tabs-1b .vendor-tab').forEach((btn) => {
+      btn.onclick = () => {
+        tabB = btn.dataset.vendor
+        document.querySelectorAll('#tabs-1b .vendor-tab').forEach((b) => b.classList.toggle('active', b === btn))
+        renderB()
+      }
+    })
+    document.querySelectorAll('#tokens-1b .token-pill').forEach((btn) => {
+      btn.onclick = () => {
+        tokenFilterB = btn.dataset.token
+        document.querySelectorAll('#tokens-1b .token-pill').forEach((b) => b.classList.toggle('active', b === btn))
+        renderB()
+      }
+    })
+    document.querySelectorAll('[data-effort-group]').forEach((group) => {
+      const id = group.dataset.effortGroup
+      group.querySelectorAll('.effort-btn').forEach((btn) => {
+        btn.onclick = () => {
+          group.querySelectorAll('.effort-btn').forEach((b) => b.classList.toggle('active', b === btn))
+          document.getElementById(`effort-label-${id}`).textContent = `推理 · ${EFFORT_TEXT[btn.dataset.effort]}`
+        }
+      })
+    })
+    document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+      btn.onclick = () => {
+        document.documentElement.setAttribute('data-theme', btn.dataset.setTheme)
+        document.querySelectorAll('[data-set-theme]').forEach((b) => b.classList.toggle('active', b === btn))
+      }
+    })
+
+    renderA()
+    renderB()
+  </script>
+</body>
+</html>

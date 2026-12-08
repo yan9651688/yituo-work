@@ -1,0 +1,86 @@
+{
+  "mode": "offline-apiyituo-sim",
+  "generatedAt": "2026-12-08T05:48:42.318Z",
+  "rows": [
+    {
+      "scheme": "client-pi",
+      "scenario": "客户端压缩后切换至 claude (claude-sonnet-4-6)",
+      "httpStatus": 200,
+      "protocolCompatible": true,
+      "decisionRetained": true,
+      "fileListRetained": true,
+      "compressionRatio": "56.5%",
+      "note": "上下文 5263 → 2292 tokens"
+    },
+    {
+      "scheme": "client-pi",
+      "scenario": "客户端压缩后切换至 deepseek (deepseek-v4.1)",
+      "httpStatus": 200,
+      "protocolCompatible": true,
+      "decisionRetained": true,
+      "fileListRetained": true,
+      "compressionRatio": "56.5%",
+      "note": "上下文 5263 → 2292 tokens"
+    },
+    {
+      "scheme": "client-pi",
+      "scenario": "客户端压缩后切换至 codex (gpt-5.4)",
+      "httpStatus": 200,
+      "protocolCompatible": true,
+      "decisionRetained": true,
+      "fileListRetained": true,
+      "compressionRatio": "56.5%",
+      "note": "上下文 5263 → 2292 tokens"
+    },
+    {
+      "scheme": "hybrid-responses-compact",
+      "scenario": "Codex 节点调用 /v1/responses/compact 并在 Codex 续跑",
+      "httpStatus": 200,
+      "protocolCompatible": true,
+      "decisionRetained": true,
+      "fileListRetained": false,
+      "compressionRatio": "92.6%",
+      "note": "返回 OpenAI 专属不透明加密块 (type=compaction, encrypted_content)"
+    },
+    {
+      "scheme": "hybrid-responses-compact",
+      "scenario": "Codex 压缩后携带不透明项切到 Claude (/v1/messages)",
+      "httpStatus": 400,
+      "protocolCompatible": false,
+      "decisionRetained": false,
+      "fileListRetained": false,
+      "compressionRatio": "N/A",
+      "note": "直接拒收：{\"error\":{\"message\":\"invalid content block type: compaction\",\"type\":\"invalid_request_error\"}}"
+    },
+    {
+      "scheme": "hybrid-responses-compact",
+      "scenario": "Codex 压缩后剥离不透明项切到 DeepSeek (deepseek-v4.1)",
+      "httpStatus": 200,
+      "protocolCompatible": true,
+      "decisionRetained": false,
+      "fileListRetained": false,
+      "compressionRatio": "N/A",
+      "note": "DeepSeek 无法解密 OpenAI encrypted_content，剥离后早期决策与文件记录全部丢失（静默失忆）"
+    },
+    {
+      "scheme": "hybrid-responses-compact",
+      "scenario": "在 claude 节点调用 /v1/responses/compact",
+      "httpStatus": 400,
+      "protocolCompatible": false,
+      "decisionRetained": false,
+      "fileListRetained": false,
+      "compressionRatio": "N/A",
+      "note": "{\"error\":{\"message\":\"unsupported endpoint \\\"/v1/responses/compact\\\" for model claude-sonnet-4-6\",\"type\":\"invalid_request_error\"}}"
+    },
+    {
+      "scheme": "hybrid-responses-compact",
+      "scenario": "在 deepseek 节点调用 /v1/responses/compact",
+      "httpStatus": 400,
+      "protocolCompatible": false,
+      "decisionRetained": false,
+      "fileListRetained": false,
+      "compressionRatio": "N/A",
+      "note": "{\"error\":{\"message\":\"unsupported endpoint \\\"/v1/responses/compact\\\" for model deepseek-v4.1\",\"type\":\"invalid_request_error\"}}"
+    }
+  ]
+}

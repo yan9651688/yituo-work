@@ -1,0 +1,20 @@
+{
+  "topology": {
+    "brain": "claude-fable-5",
+    "worker": "deepseek-v4.1",
+    "dispatcher": "deepseek-v4.1-flash",
+    "visionFallback": "claude-fable-5"
+  },
+  "taskCount": 20,
+  "baselineA_allBrainUsd": 3.8064,
+  "baselineB_topModelRouterUsd": 2.2822,
+  "baselineB_routerTaxUsd": 0.4671,
+  "baselineB_routerTaxSharePct": 20.47,
+  "strategyC_cacheAwareRoutingUsd": 2.0359,
+  "strategyC_savingsVsBaselineA": "46.5%",
+  "strategyD_brainArchitectHandoffUsd": 0.454,
+  "strategyD_savingsVsBaselineA": "88.1%",
+  "strategyD_l1RouterTaxUsd": 0.000806,
+  "strategyD_l1RouterTaxSharePct": 0.178,
+  "midTierWarmCacheStickyProtected": true
+}

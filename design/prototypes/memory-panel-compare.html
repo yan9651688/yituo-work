@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>记忆视图对比 — 易拓·Work</title>
+  <style>
+    :root {
+      --bg-canvas: #f7f7f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f2f4;
+      --bg-hover: #eceef1;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text-primary: #111318;
+      --text-secondary: #5c6370;
+      --text-muted: #8b92a0;
+      --add-bg: rgba(16, 163, 127, 0.10);
+      --add-fg: #0b7a5e;
+      --del-bg: rgba(220, 38, 38, 0.09);
+      --del-fg: #b91c1c;
+      --shadow-drawer: -12px 0 32px rgba(15, 23, 42, 0.08);
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #141517;
+      --bg-surface: #1c1d21;
+      --bg-subtle: #24262b;
+      --bg-hover: #2a2c32;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f2f3f5;
+      --text-secondary: #a1a7b3;
+      --text-muted: #6f7582;
+      --add-bg: rgba(16, 163, 127, 0.16);
+      --add-fg: #4fd1a5;
+      --del-bg: rgba(239, 68, 68, 0.16);
+      --del-fg: #f87171;
+      --shadow-drawer: -16px 0 36px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      padding: 20px 28px 32px;
+      transition: background 180ms var(--ease), color 180ms var(--ease);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+
+    .topbar {
+      max-width: 1360px;
+      margin: 0 auto 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .topbar h1 { font-size: 15px; font-weight: 600; }
+    .theme-toggle {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .theme-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .theme-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    }
+
+    .grid {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      height: 670px;
+    }
+    .card-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-title { font-size: 13px; font-weight: 600; }
+    .tag {
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .tag.rec { color: var(--text-primary); border-color: var(--border-strong); font-weight: 500; }
+
+    /* 模拟 Codex 中栏 + 右栏骨架 */
+    .split {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      position: relative;
+      overflow: hidden;
+    }
+    .center-pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      min-width: 0;
+    }
+    .thread-header {
+      height: 44px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .thread-body {
+      flex: 1;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .msg-user {
+      align-self: flex-end;
+      background: var(--bg-subtle);
+      padding: 8px 11px;
+      border-radius: 10px;
+      max-width: 85%;
+      font-size: 12.5px;
+    }
+    .msg-ai {
+      font-size: 12.5px;
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tool-row {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--bg-canvas);
+    }
+
+    /* 右栏 */
+    .right-pane {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-surface);
+      min-width: 0;
+    }
+    .right-header {
+      height: 44px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .seg {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      padding: 2px;
+      border-radius: 8px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 500;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+    .count {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .pane-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* 记忆模块 */
+    .mem-section { display: flex; flex-direction: column; gap: 8px; }
+    .mem-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .mem-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg-canvas);
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mem-field-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+    .mem-text { font-size: 12px; color: var(--text-primary); }
+    .file-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .file-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+    }
+
+    .gmem-item {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      background: var(--bg-surface);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .gmem-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .gmem-meta { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-muted); }
+    .scope-tag {
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+    }
+    .icon-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+    /* Diff 视图 */
+    .diff-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+    .diff-head {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-canvas);
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-secondary);
+    }
+    .diff-line { padding: 2px 10px; white-space: pre; overflow-x: auto; }
+    .diff-line.del { background: var(--del-bg); color: var(--del-fg); }
+    .diff-line.add { background: var(--add-bg); color: var(--add-fg); }
+
+    /* 方案 2B 抽屉 */
+    .pill-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .drawer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 318px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-drawer);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(0);
+      transition: transform 180ms var(--ease), opacity 180ms var(--ease);
+      z-index: 5;
+    }
+    .drawer.closed {
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>记忆视图对比</h1>
+    <div class="theme-toggle" role="group" aria-label="主题">
+      <button class="theme-btn active" data-set-theme="light">浅色</button>
+      <button class="theme-btn" data-set-theme="dark">深色</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- 方案 2A：右栏顶部分段（变更 / 记忆） -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">方案 2A · 右栏轻分段</span>
+        <span class="tag rec">推荐</span>
+      </div>
+      <div class="split">
+        <div class="center-pane">
+          <div class="thread-header">
+            <span>修复重试状态机</span>
+            <span class="count">gpt-5.4 → claude-sonnet-4-6</span>
+          </div>
+          <div class="thread-body">
+            <div class="msg-user">修完 retry.ts 的 429 边界并跑通测试</div>
+            <div class="msg-ai">
+              <div>已根据工作记忆中拍板的 429 上限规则完成修改。</div>
+              <div class="tool-row">edit src/retry.ts (+4 -2)</div>
+              <div class="tool-row">bash bun test tests/retry.test.ts · 2 passed</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="right-pane">
+          <div class="right-header">
+            <div class="seg" id="seg-2a">
+              <button class="seg-btn" data-tab="diff">变更</button>
+              <button class="seg-btn active" data-tab="memory">记忆</button>
+            </div>
+            <span class="count" id="count-2a">3 条</span>
+          </div>
+          <div class="pane-scroll" id="pane-2a"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 方案 2B：顶栏胶囊呼出抽屉 -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">方案 2B · 顶栏滑出抽屉</span>
+        <span class="tag">备选</span>
+      </div>
+      <div class="split">
+        <div class="center-pane">
+          <div class="thread-header">
+            <span>修复重试状态机</span>
+            <button class="pill-trigger" id="toggle-drawer-2b" type="button">记忆 · 3</button>
+          </div>
+          <div class="thread-body">
+            <div class="msg-user">修完 retry.ts 的 429 边界并跑通测试</div>
+            <div class="msg-ai">
+              <div>已根据工作记忆中拍板的 429 上限规则完成修改。</div>
+              <div class="tool-row">edit src/retry.ts (+4 -2)</div>
+              <div class="tool-row">bash bun test tests/retry.test.ts · 2 passed</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="right-pane">
+          <div class="right-header">
+            <span style="font-size:12px;font-weight:500;">变更</span>
+            <span class="count">+4 -2</span>
+          </div>
+          <div class="pane-scroll" id="diff-2b"></div>
+        </aside>
+
+        <aside class="drawer" id="drawer-2b">
+          <div class="right-header">
+            <span style="font-size:12.5px;font-weight:600;">记忆</span>
+            <button class="icon-btn" id="close-drawer-2b" type="button">收起</button>
+          </div>
+          <div class="pane-scroll" id="pane-2b"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let globalMemories = [
+      { id: 'g1', scope: '全局', text: '注释与交付说明始终使用简体中文' },
+      { id: 'g2', scope: '项目', text: '令牌统一走 safeStorage，严禁落盘会话 JSONL' },
+      { id: 'g3', scope: '项目', text: '测试统一使用 bun run test 验证' },
+    ]
+
+    function diffHtml() {
+      return `
+        <div class="diff-box">
+          <div class="diff-head"><span>src/retry.ts</span><span>+4 -2</span></div>
+          <div class="diff-line"> export function nextRetryDelayMs(input) {</div>
+          <div class="diff-line del">-  if (input.attempt &gt; input.maxRetries) return null</div>
+          <div class="diff-line add">+  if (input.attempt &gt;= input.maxRetries) return null</div>
+          <div class="diff-line add">+  if (input.httpStatus === 429 &amp;&amp; input.retryAfterSec &gt; 0) {</div>
+          <div class="diff-line add">+    return Math.min(60_000, input.retryAfterSec * 1000)</div>
+          <div class="diff-line add">+  }</div>
+          <div class="diff-line">   return Math.min(30_000, base * 2 ** input.attempt)</div>
+        </div>`
+    }
+
+    function memoryHtml(prefix) {
+      const items = globalMemories.map((g) => `
+        <div class="gmem-item">
+          <div class="gmem-body">
+            <div class="mem-text">${g.text}</div>
+            <div class="gmem-meta"><span class="scope-tag">${g.scope}</span></div>
+          </div>
+          <button class="icon-btn" data-del-${prefix}="${g.id}" type="button">删除</button>
+        </div>`).join('')
+      return `
+        <div class="mem-section">
+          <div class="mem-sec-head"><span>当前任务</span><span class="count">已同步</span></div>
+          <div class="mem-card">
+            <div>
+              <div class="mem-field-label">目标</div>
+              <div class="mem-text">修复 retry.ts 边界与 429 优先退避并跑通单测</div>
+            </div>
+            <div>
+              <div class="mem-field-label">已拍板</div>
+              <div class="mem-text">attempt &gt;= maxRetries 返回 null；429 上限 60s</div>
+            </div>
+            <div>
+              <div class="mem-field-label">已改文件</div>
+              <div class="file-chips"><span class="file-chip">src/retry.ts</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="mem-section">
+          <div class="mem-sec-head"><span>跨会话</span><span class="count">${globalMemories.length} 条</span></div>
+          ${items || '<div class="count">暂无跨会话记忆</div>'}
+        </div>`
+    }
+
+    let tab2A = 'memory'
+    function renderAll() {
+      const pane2A = document.getElementById('pane-2a')
+      pane2A.innerHTML = tab2A === 'memory' ? memoryHtml('a') : diffHtml()
+      document.getElementById('count-2a').textContent = tab2A === 'memory' ? `${globalMemories.length} 条` : '+4 -2'
+      document.getElementById('diff-2b').innerHTML = diffHtml()
+      document.getElementById('pane-2b').innerHTML = memoryHtml('b')
+      document.getElementById('toggle-drawer-2b').textContent = `记忆 · ${globalMemories.length}`
+
+      document.querySelectorAll('[data-del-a], [data-del-b]').forEach((btn) => {
+        btn.onclick = () => {
+          const id = btn.dataset.delA || btn.dataset.delB
+          globalMemories = globalMemories.filter((g) => g.id !== id)
+          renderAll()
+        }
+      })
+    }
+
+    document.querySelectorAll('#seg-2a .seg-btn').forEach((btn) => {
+      btn.onclick = () => {
+        tab2A = btn.dataset.tab
+        document.querySelectorAll('#seg-2a .seg-btn').forEach((b) => b.classList.toggle('active', b === btn))
+        renderAll()
+      }
+    })
+    document.getElementById('toggle-drawer-2b').onclick = () => {
+      document.getElementById('drawer-2b').classList.toggle('closed')
+    }
+    document.getElementById('close-drawer-2b').onclick = () => {
+      document.getElementById('drawer-2b').classList.add('closed')
+    }
+    document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+      btn.onclick = () => {
+        document.documentElement.setAttribute('data-theme', btn.dataset.setTheme)
+        document.querySelectorAll('[data-set-theme]').forEach((b) => b.classList.toggle('active', b === btn))
+      }
+    })
+
+    renderAll()
+  </script>
+</body>
+</html>

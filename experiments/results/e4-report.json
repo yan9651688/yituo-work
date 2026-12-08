@@ -1,0 +1,32 @@
+{
+  "electronVersion": "43.9.1",
+  "generatedAt": "2026-12-08T05:48:44.070Z",
+  "results": [
+    {
+      "mode": "in-main",
+      "mainEventLoopMaxLagMs": 23.61,
+      "mainEventLoopP95LagMs": 23.61,
+      "diffComputeMs": 17.86,
+      "abortLatencyAvgMs": 1.7,
+      "abortLatencyP95Ms": 2.73,
+      "mainWindowSurvivedWorkerCrash": false,
+      "workerRestartAndRecoverMs": null,
+      "recoveredAndSwitchedHttp200": false,
+      "recoveredModel": "-",
+      "debuggingComplexity": "低（单进程断点），但无崩溃隔离且重负载阻塞 UI 主事件循环"
+    },
+    {
+      "mode": "utility-process",
+      "mainEventLoopMaxLagMs": 1.24,
+      "mainEventLoopP95LagMs": 1.24,
+      "diffComputeMs": 15.18,
+      "abortLatencyAvgMs": 1.26,
+      "abortLatencyP95Ms": 1.41,
+      "mainWindowSurvivedWorkerCrash": true,
+      "workerRestartAndRecoverMs": 110.32,
+      "recoveredAndSwitchedHttp200": true,
+      "recoveredModel": "deepseek-v4.1",
+      "debuggingComplexity": "中等（需双进程日志与 typed IPC），换取强崩溃隔离与零 UI 卡顿"
+    }
+  ]
+}

@@ -1,0 +1,153 @@
+{
+  "name": "yituo-work",
+  "version": "1.1.0",
+  "description": "易拓·Work — 极简自研 Harness Agent 桌面工作台：异构多令牌大脑路由、跨三厂商无损接力与本地树状 JSONL",
+  "main": "out/main/index.js",
+  "author": "Yituo AI",
+  "license": "MIT",
+  "homepage": "https://github.com/yan9651688/yituo-work",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yan9651688/yituo-work.git"
+  },
+  "keywords": [
+    "ai-agent",
+    "coding-agent",
+    "harness",
+    "electron",
+    "minimalist",
+    "model-routing",
+    "byok",
+    "codex",
+    "claude",
+    "deepseek"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit && tsc -p packages/core/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:core": "vitest run packages/core/tests",
+    "test:e2e": "playwright test",
+    "exp:e1": "bun experiments/e1-protocol-routing.ts",
+    "exp:e2": "bun experiments/e2-cross-model-handoff.ts",
+    "exp:e3": "bun experiments/e3-compaction-compat.ts",
+    "exp:e4": "bun experiments/e4-electron-isolation.ts",
+    "exp:e5": "bun experiments/e5-render-prototypes.ts",
+    "exp:e6": "bun experiments/e6-smart-routing.ts",
+    "exp:all": "bun run exp:e1 && bun run exp:e2 && bun run exp:e3 && bun run exp:e4 && bun run exp:e5 && bun run exp:e6",
+    "dist:mac": "bun run build && electron-builder --mac dmg zip --arm64",
+    "dist:win": "bun run build && electron-builder --win nsis --x64",
+    "dist": "bun run dist:mac && bun run dist:win",
+    "release:manifest": "bun scripts/generate-release-manifest.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "^1.8.0",
+    "diff": "^8.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/diff": "^8.0.0",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^43.8.10",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "playwright": "^1.65.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "build": {
+    "appId": "si.yituohub.work",
+    "productName": "易拓·Work",
+    "artifactName": "YituoWork-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "build/icon.icns",
+      "build/icon.ico",
+      "build/icon.png",
+      "!node_modules/**/*",
+      "!**/node_modules/**/*"
+    ],
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "resources/pets",
+        "to": "pets"
+      },
+      {
+        "from": "resources/plugins",
+        "to": "plugins"
+      }
+    ],
+    "asar": true,
+    "afterPack": "build/afterPack.cjs",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "minimumSystemVersion": "12.0",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64"]
+        }
+      ],
+      "identity": null
+    },
+    "dmg": {
+      "title": "易拓·Work ${version}",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 145,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 395,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "易拓·Work",
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null
+  }
+}
