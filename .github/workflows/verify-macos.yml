@@ -64,7 +64,7 @@ jobs:
           test "$(uname -m)" = arm64
           exe="$WORK_APP/Contents/MacOS/易拓·Work"
           test -x "$exe"
-          lipo -verify_arch arm64 "$exe"
+          lipo "$exe" -verify_arch arm64
           codesign --verify --deep --strict --verbose=1 "$WORK_APP"
           test "$(plutil -extract CFBundleShortVersionString raw -o - "$WORK_APP/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
           shasum -a 256 "$WORK_APP/Contents/Resources/app.asar"
