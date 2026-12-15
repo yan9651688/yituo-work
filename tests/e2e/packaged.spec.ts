@@ -23,6 +23,8 @@ test('同一签名下可以读回旧版同步加密的测试连接，原文件�
     const initial = await app.firstWindow()
     await runInBackground(app)
     await expect(initial.getByTestId('btn-toggle-byok')).toBeVisible()
+    await initial.evaluate(() => window.yituoWork.quitWhileReading())
+    await expect(initial.getByTestId('btn-toggle-byok')).toBeVisible()
     const legacy = await app.evaluate(({ safeStorage }, entries) => {
       return JSON.stringify(Object.fromEntries(Object.entries(entries).map(([name, text]) =>
         [name, safeStorage.encryptString(text).toString('base64')])))

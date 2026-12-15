@@ -407,7 +407,18 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
         await expect(page.evaluate(() => window.yituoWork.logout())).rejects.toThrow('正在读取连接')
         expect(readFileSync(connectionFile)).toEqual(savedConnections)
         console.log('Storage pending. Window responsive. Backup and logout blocked. Original unchanged.')
-        await Promise.all([app.waitForEvent('close', { timeout: 10_000 }), quit.click()])
+        const child = app.process()
+        page.once('close', () => console.log('Storage wait window closed'))
+        try {
+          await quit.click({ timeout: 5_000 })
+          console.log('Requested exit while storage was pending')
+          await expect.poll(() => child.exitCode, { timeout: 10_000 }).toBe(0)
+        } finally {
+          if (child.exitCode === null && !child.signalCode) {
+            console.log('Timed out exiting the isolated test instance')
+            child.kill('SIGKILL')
+          }
+        }
         expect(readFileSync(connectionFile)).toEqual(savedConnections)
         console.log('Exited during pending read. Original still unchanged. Resume unverified.')
       }

@@ -616,7 +616,9 @@ function registerIpc(): void {
   })
 
   handle('auth:quit-reading', () => {
-    if (readingConnections) app.quit()
+    if (!readingConnections) return
+    worker.dispose()
+    app.exit(0)
   })
 
   handle('auth:retry-storage', async () => {
