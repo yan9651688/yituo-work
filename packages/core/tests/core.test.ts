@@ -794,7 +794,7 @@ describe('路线 C：pi-ai 三厂商原生协议接入与同模型多令牌热�
           `event: response.output_item.added\ndata: ${JSON.stringify({ type: 'response.output_item.added', output_index: 1, item: { type: 'message', id: 'msg_1', content: [] } })}\n\n`,
           `event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', output_index: 1, delta: 'Codex 回复' })}\n\n`,
           `event: response.output_item.done\ndata: ${JSON.stringify({ type: 'response.output_item.done', output_index: 1, item: { type: 'message', id: 'msg_1', content: [{ type: 'output_text', text: 'Codex 回复' }] } })}\n\n`,
-          `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: 'resp_1', status: 'completed', usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120, input_tokens_details: { cached_tokens: 60 } } } })}\n\n`,
+          `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: 'resp_1', status: 'completed', usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120, input_tokens_details: { cached_tokens: 60, cache_write_tokens: 10 } } } })}\n\n`,
         ].join('')
         return sseResponse(sse)
       }
@@ -831,7 +831,9 @@ describe('路线 C：pi-ai 三厂商原生协议接入与同模型多令牌热�
       fetchImpl: mockFetch,
     })
     expect(codexOut.message.stopReason).toBe('stop')
-    expect(codexOut.message.usage.cacheReadTokens).toBe(60)
+    expect(codexOut.message.usage).toMatchObject({
+      inputTokens: 30, cacheReadTokens: 60, cacheWriteTokens: 10, outputTokens: 20, totalTokens: 120,
+    })
     expect(captured[0]!.url).toBe('https://www.yituohub.si/v1/responses')
     expect(captured[0]!.body.store).toBe(false)
     expect(captured[0]!.body.max_output_tokens).toBeUndefined()
@@ -846,8 +848,9 @@ describe('路线 C：pi-ai 三厂商原生协议接入与同模型多令牌热�
       fetchImpl: mockFetch,
     })
     expect(claudeOut.message.stopReason).toBe('stop')
-    expect(claudeOut.message.usage.cacheReadTokens).toBe(200)
-    expect(claudeOut.message.usage.cacheWriteTokens).toBe(40)
+    expect(claudeOut.message.usage).toMatchObject({
+      inputTokens: 50, cacheReadTokens: 200, cacheWriteTokens: 40, outputTokens: 25, totalTokens: 315,
+    })
     expect(captured[1]!.url).toContain('https://www.yituohub.si/v1/messages')
     expect(captured[1]!.url).not.toContain('/v1/v1/')
     expect(captured[1]!.headers['authorization']).toBe(`Bearer ${DUMMY_TOKEN.apiKey}`)
@@ -883,7 +886,9 @@ describe('路线 C：pi-ai 三厂商原生协议接入与同模型多令牌热�
       fetchImpl: mockFetch,
     })
     expect(dsOut.message.stopReason).toBe('stop')
-    expect(dsOut.message.usage.cacheReadTokens).toBe(80)
+    expect(dsOut.message.usage).toMatchObject({
+      inputTokens: 40, cacheReadTokens: 80, cacheWriteTokens: 0, outputTokens: 30, totalTokens: 150,
+    })
     expect(captured[2]!.url).toBe('https://www.yituohub.si/v1/chat/completions')
     expect(captured[2]!.body.thinking).toEqual({ type: 'enabled' })
     expect(captured[2]!.body.store).toBeUndefined()

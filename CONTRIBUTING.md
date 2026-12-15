@@ -40,9 +40,11 @@ E9 会产生实际费用，默认关闭，详见[实测记录](./docs/live-valid
 
 ## 检查升级
 
-两个打包验收流程都可勾选 `upgrade`，在常规回归后再运行一次[会话接续测试](./tests/e2e/continuity.spec.ts)。它先核对 1.2.1 发布文件的 SHA-256。Mac 取 ZIP 中的应用，Windows 解开旧安装程序中的应用文件。旧版用系统加密保存本地模拟服务的测试连接，并在独立目录创建对话和记忆。当前版本从同一目录启动，核对连接、用量、记忆开关和归档恢复，再发送一条模拟请求。
+两个打包验收流程都可勾选 `upgrade`，额外运行一次[会话接续测试](./tests/e2e/continuity.spec.ts)。它先核对 1.2.1 发布文件的 SHA-256。Mac 用独立的托管环境从 ZIP 取出旧版，在临时目录的相同路径更换应用。Windows 解开旧安装程序中的应用文件，再用已安装的新版读取旧数据。
 
-本地复跑时，将 `YITUO_WORK_UPGRADE_FROM` 设为 1.2.1 的可执行文件，`YITUO_WORK_CONTINUITY_EXE` 设为当前打包可执行文件，再运行 `node node_modules/playwright/cli.js test tests/e2e/continuity.spec.ts`。请使用隔离测试账号。此流程验证同一系统账号下的应用数据升级，不覆盖跨设备迁移或安装向导。
+旧版保存本地模拟服务的测试连接，并在独立目录创建对话和记忆。核对版本、保存文件、用量与记忆开关后，新版需用原连接发出下一条模拟请求，再检查归档恢复。模拟服务会拒绝不匹配的连接。
+
+本地复跑时，将 `YITUO_WORK_UPGRADE_FROM` 设为 1.2.1 的可执行文件绝对路径，`YITUO_WORK_CONTINUITY_EXE` 设为当前打包可执行文件绝对路径，再运行 `node node_modules/playwright/cli.js test tests/e2e/continuity.spec.ts --output=test-results/upgrade`。请使用隔离测试账号。此流程验证同一系统账号下的应用数据升级，不覆盖跨设备迁移或安装向导。
 
 ## 更新架构图
 

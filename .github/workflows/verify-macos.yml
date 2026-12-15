@@ -22,6 +22,10 @@ permissions:
 
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(inputs.upgrade && '["standard","upgrade"]' || '["standard"]') }}
     runs-on: macos-latest
     timeout-minutes: 14
     steps:
@@ -76,11 +80,12 @@ jobs:
           echo "YITUO_WORK_CONTINUITY_EXE=$exe" >> "$GITHUB_ENV"
 
       - name: Test the packaged app with local model fixtures
+        if: matrix.scenario == 'standard'
         run: |
           node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
 
       - name: Resume an encrypted test connection from Work 1.2.1
-        if: inputs.upgrade
+        if: matrix.scenario == 'upgrade'
         run: |
           set -euo pipefail
           zip="$RUNNER_TEMP/Work-1.2.1.zip"
@@ -97,7 +102,7 @@ jobs:
         if: always() && env.YITUO_WORK_PACKAGED_EXE != ''
         uses: actions/upload-artifact@v7
         with:
-          name: macos-preview
+          name: ${{ matrix.scenario == 'standard' && 'macos-preview' || 'macos-upgrade' }}
           path: test-results/**/*.png
           retention-days: 7
           if-no-files-found: error

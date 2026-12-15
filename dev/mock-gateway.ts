@@ -25,6 +25,8 @@ export class MockYituoDesktopServer {
   readonly requests: { model: string; body: Record<string, unknown> }[] = []
   pausePlanner?: Promise<void>
 
+  constructor(private readonly expectedTestKey?: string) {}
+
   get origin(): string {
     return `http://127.0.0.1:${this.port}`
   }
@@ -162,6 +164,11 @@ export class MockYituoDesktopServer {
     const body = JSON.parse(raw || '{}') as Record<string, unknown>
     const model = String(body.model ?? '')
     const serialized = raw
+    if (model && this.expectedTestKey && req.headers.authorization !== 'Bearer ' + this.expectedTestKey &&
+        req.headers['x-api-key'] !== this.expectedTestKey) {
+      this.sendJson(res, 401, { error: '模拟连接不匹配' })
+      return
+    }
     if (model) this.requests.push({ model, body })
     if (this.pausePlanner && serialized.includes('规划大脑（Architect）')) {
       await this.pausePlanner

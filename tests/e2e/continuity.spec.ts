@@ -1,5 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { runInBackground } from './background'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -26,12 +27,22 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
   const file = join(cwd, 'src', 'app.ts')
   const original = 'export const multiply = (a: number, b: number) => { return a * b + 1 }'
   writeFileSync(file, original)
-  const server = new MockYituoDesktopServer()
+  const server = new MockYituoDesktopServer(fakeKey)
   const origin = await server.start()
   const errors: string[] = []
   let app!: ElectronApplication
   let page!: Page
-  const launch = async (binary = executablePath) => {
+  let current = executablePath
+  const installMac = (exe: string) => {
+    const bundle = resolve(exe, '../../..')
+    expect(exe).toBe(join(bundle, 'Contents/MacOS/易拓·Work'))
+    const target = join(home, '易拓·Work.app')
+    execFileSync('/usr/bin/ditto', [bundle, target])
+    execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', target])
+    return join(target, 'Contents/MacOS/易拓·Work')
+  }
+  const launch = async (binary = current) => {
+    if (previous) console.log('Launching packaged Work')
     app = await electron.launch(binary ? {
       executablePath: binary, args: ['--user-data-dir=' + home],
     } : {
@@ -39,11 +50,13 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
       env: { ...process.env, YITUO_WORK_DEV: '1', YITUO_WORK_TEST_HOME: home,
         YITUO_WORK_ORIGIN: origin, YITUO_WORK_NO_EXTERNAL_OPEN: '1' },
     })
-    page = await app.firstWindow()
+    if (previous) console.log('Waiting for Work window')
+    page = await app.firstWindow({ timeout: 40_000 })
     await runInBackground(app)
     page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) errors.push(msg.text()) })
     page.on('pageerror', err => errors.push(err.message))
     await page.waitForLoadState('domcontentloaded')
+    if (previous) console.log('Work window ready', await app.evaluate(({ app }) => app.getVersion()))
   }
   const el = (id: string) => page.getByTestId(id)
   const shot = async (name: string) => page.screenshot({ path: join(shots, name + '.png'), scale: 'css' })
@@ -90,8 +103,11 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
   })
   let unblock: (() => void) | undefined
   try {
-    if (previous) expect(executablePath).toBeTruthy()
-    await launch(previous)
+    if (previous) {
+      expect(executablePath).toBeTruthy()
+      expect(manifest.version).not.toBe('1.2.1')
+    }
+    await launch(previous && process.platform === 'darwin' ? installMac(previous) : previous)
     await el('btn-toggle-byok').click()
     await el('input-byok-baseurl').fill(origin + '/v1')
     await el('input-byok-key').fill(fakeKey)
@@ -99,7 +115,13 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
     await expect(el('composer-input')).toBeVisible()
     const start = await boot()
     expect(start.isDev).toBe(!prod)
-    if (previous) expect(start.version).toBe('1.2.1')
+    if (previous) {
+      expect(start.version).toBe('1.2.1')
+      const stored = readFileSync(join(home, 'secrets.json'), 'utf8')
+      expect(Object.keys(JSON.parse(stored)).length).toBeGreaterThan(0)
+      expect(stored.includes(fakeKey)).toBe(false)
+      console.log('1.2.1 saved a synthetic connection in the isolated profile')
+    }
     expect(start.models).toHaveLength(4)
     expect(start.settings.approvalMode).toBe('ask-write-and-bash')
     expect(start.settings.globalMemoryMode).toBe('confirm')
@@ -365,6 +387,11 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
     expect(usage.length).toBeGreaterThan(0)
     await app.close()
     const beforeRestart = server.requests.length
+    if (previous && process.platform === 'darwin') {
+      renameSync(join(home, '易拓·Work.app'), join(home, 'previous.app'))
+      current = installMac(executablePath!)
+    }
+    if (previous) console.log('Reopening the same profile with', manifest.version)
     await launch()
     await expect(el('btn-model-trigger')).toContainText('主导协作')
     const reopened = await boot()
