@@ -1,18 +1,17 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { MockYituoDesktopServer } from '../../dev/mock-gateway'
 import { runInBackground } from './background'
+import { packagedExecutable } from './packaged-executable'
 import { historyGoal, historyId, seedHistory } from './history'
 import { measureScroll } from './scroll'
 
 const root = resolve(import.meta.dirname, '../..')
-const executablePath = process.env.YITUO_WORK_PACKAGED_EXE ??
-  join(root, 'release', 'mac-arm64', '易拓·Work.app', 'Contents', 'MacOS', '易拓·Work')
 
 test('打包版打开 52 轮对话、300 行变更，压缩、切换同名连接并移除', async () => {
-  test.skip(!existsSync(executablePath), '请先打包应用')
+  const executablePath = packagedExecutable()
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'work-history-')))
   const shots = join(root, 'test-results', 'continuity')
   const first = new MockYituoDesktopServer()

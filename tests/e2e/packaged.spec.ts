@@ -1,17 +1,15 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { runInBackground } from './background'
+import { packagedExecutable } from './packaged-executable'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import manifest from '../../package.json' with { type: 'json' }
 
 const ROOT = resolve(import.meta.dirname, '../..')
-const PACKAGED_EXE =
-  process.env.YITUO_WORK_PACKAGED_EXE ||
-  join(ROOT, 'release', 'mac-arm64', '易拓·Work.app', 'Contents', 'MacOS', '易拓·Work')
 
-test('打包版 macOS .app 在隔离目录零启动、utilityProcess 正常且零调试后门', async () => {
-  test.skip(!existsSync(PACKAGED_EXE), '请先执行 bun run dist:mac 生成打包产物')
-
+test('打包版在隔离目录启动，检查初始会话、资源和进程隔离', async () => {
+  const executablePath = packagedExecutable()
   const isolatedUserData = mkdtempSync(join(tmpdir(), 'yituo-work-packaged-'))
   const consoleErrors: string[] = []
   const pageErrors: string[] = []
@@ -19,12 +17,13 @@ test('打包版 macOS .app 在隔离目录零启动、utilityProcess 正常且�
 
   try {
     app = await electron.launch({
-      executablePath: PACKAGED_EXE,
+      executablePath,
       args: [`--user-data-dir=${isolatedUserData}`],
     })
 
     const page = await app.firstWindow()
     await runInBackground(app)
+    expect(await app.evaluate(({ app }) => app.getVersion())).toBe(manifest.version)
     page.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(msg.text())
     })

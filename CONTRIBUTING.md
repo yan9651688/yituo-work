@@ -28,6 +28,12 @@ bun run dev         # 启动桌面开发环境
 
 E9 会产生实际费用，默认关闭，详见[实测记录](./docs/live-validation.md)。敏感信息和原始请求不得进入仓库或 CI。
 
+## 验证 Windows 发布包
+
+发布后可以从 Actions 手动运行 [Verify Windows installer](./.github/workflows/verify-windows.yml)。选择与目标版本一致的代码分支，填入发版时本地保存的 EXE SHA-256。工作流从 `package.json` 读取版本，下载对应的 GitHub 安装包。校验不一致会在安装前停止。
+
+一次运行会在临时 Windows 环境中安装、启动并卸载应用。桌面用例只使用合成数据和本地模拟服务，覆盖冷启动、同名连接、交接、记忆和长会话。截图保留七天。静默安装不覆盖用户点击安装向导时的系统提示。
+
 ## 更新架构图
 
 运行路径、工具权限或持久化行为变化时，请同步更新[架构说明](./docs/architecture.md)和[架构数据](./design/architecture.json)。节点源码链接应固定到实现所在的提交。运行 `bun design/render-architecture.tsx` 生成中英文浅色和深色图，并检查标签及连线。交互版沿用同一份数据。

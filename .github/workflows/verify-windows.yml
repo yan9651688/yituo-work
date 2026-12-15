@@ -1,0 +1,78 @@
+name: Verify Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: Expected SHA-256 of the public x64 installer from the release build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Install test dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Download and verify the published installer
+        env:
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable release version' }
+          if ($env:EXPECTED_SHA256 -notmatch '^[a-f0-9]{64}$') { throw 'Invalid SHA-256' }
+          $name = "YituoWork-$version-win-x64.exe"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version/$name"
+          $setup = Join-Path $env:RUNNER_TEMP 'WorkSetup.exe'
+          Invoke-WebRequest -Uri $url -OutFile $setup
+          $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          if ($actual -ne $env:EXPECTED_SHA256) { throw 'Installer SHA-256 mismatch' }
+          Write-Output "$name verified $actual"
+
+      - name: Install for the current user
+        id: install
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'WorkSetup.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'Work'
+          if (Test-Path -LiteralPath $target) { throw 'Expected a fresh installation directory' }
+          $proc = Start-Process -FilePath $setup -ArgumentList '/S','/currentuser',"/D=$target" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Install failed with exit code $($proc.ExitCode)" }
+          $exe = Join-Path $target '易拓·Work.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Application missing after installation' }
+          $archive = Get-FileHash -LiteralPath (Join-Path $target 'resources/app.asar') -Algorithm SHA256
+          Write-Output "Installed app.asar $($archive.Hash)"
+          "YITUO_WORK_PACKAGED_EXE=$exe" >> $env:GITHUB_ENV
+          "YITUO_WORK_CONTINUITY_EXE=$exe" >> $env:GITHUB_ENV
+
+      - name: Test the installed app with local model fixtures
+        run: |
+          node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
+
+      - name: Uninstall and verify removal
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          $target = Split-Path -Parent $env:YITUO_WORK_PACKAGED_EXE
+          $uninstallers = @(Get-ChildItem -LiteralPath $target -File -Filter 'Uninstall*.exe')
+          if ($uninstallers.Count -ne 1) { throw 'Expected one uninstaller' }
+          $proc = Start-Process -FilePath $uninstallers[0].FullName -ArgumentList '/S','/currentuser' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Uninstall failed with exit code $($proc.ExitCode)" }
+          if (Test-Path -LiteralPath $env:YITUO_WORK_PACKAGED_EXE) { throw 'App still installed' }
+          if (Test-Path -LiteralPath (Join-Path $target 'resources/app.asar')) { throw 'App archive remains' }
+
+      - name: Save screenshots of synthetic fixtures
+        if: always() && steps.install.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-preview
+          path: test-results/**/*.png
+          retention-days: 7
+          if-no-files-found: error
