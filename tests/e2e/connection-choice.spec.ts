@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { MockYituoDesktopServer } from '../../dev/mock-gateway'
@@ -10,6 +10,97 @@ const root = resolve(import.meta.dirname, '../..')
 const executablePath = process.env.YITUO_WORK_PACKAGED_EXE
 const model = 'claude-sonnet-4-6'
 const label = '官 Key 测试'
+
+test('慢连接不拖住其他模型，刷新后可用，外部恢复的连接优先', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'work-slow-')))
+  const file = join(executablePath ? home : join(home, '.yituo-work-data'), 'secrets.json')
+  const primary = new MockYituoDesktopServer()
+  const extra = new MockYituoDesktopServer()
+  const origin = await primary.start()
+  const second = await extra.start()
+  const launch = () => electron.launch(executablePath ? { executablePath, args: ['--user-data-dir=' + home] } : {
+    args: [join(root, 'out', 'main', 'index.js')],
+    env: { ...process.env, YITUO_WORK_DEV: '1', YITUO_WORK_TEST_HOME: home,
+      YITUO_WORK_ORIGIN: origin, YITUO_WORK_NO_EXTERNAL_OPEN: '1' },
+  })
+  let app: ElectronApplication | undefined
+  let unblock: (() => void) | undefined
+  try {
+    app = await launch()
+    const initial = await app.firstWindow()
+    await runInBackground(app)
+    await initial.getByTestId('btn-toggle-byok').click()
+    await initial.getByTestId('input-byok-baseurl').fill(origin + '/v1')
+    await initial.getByTestId('input-byok-key').fill('sk-e2e-mixed-local')
+    await initial.getByTestId('btn-submit-byok').click()
+    await expect(initial.getByTestId('composer-input')).toBeVisible()
+    const original = readFileSync(file)
+    const id = await initial.evaluate(async baseUrl => {
+      const data = await window.yituoWork.addManualToken({
+        label: '补充', group: 'default', baseUrl, apiKey: 'sk-e2e-mixed-second',
+      })
+      await window.yituoWork.switchModel({
+        threadId: data.activeThreadId!, modelId: 'claude-sonnet-4-6',
+        tokenId: 'primary', routingMode: 'manual', thinkingLevel: 'off',
+      })
+      return data.tokens.find(t => t.label === '补充')!.id
+    }, second + '/v1')
+    await app.close()
+    const both = readFileSync(file)
+    expect(both.equals(original)).toBe(false)
+    const counts = [primary.modelRequests, extra.modelRequests]
+    primary.pauseModels = new Promise(resolve => { unblock = resolve })
+    app = await launch()
+    const page = await app.firstWindow()
+    await runInBackground(app)
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    const el = (name: string) => page.getByTestId(name)
+    await expect.poll(() => primary.modelRequests).toBe(counts[0]! + 1)
+    await expect.poll(() => extra.modelRequests, { timeout: 3000 }).toBe(counts[1]! + 1)
+    await expect(el('composer-input')).toBeVisible()
+    const boot = () => page.evaluate(() => window.yituoWork.bootstrap())
+    const partial = await boot()
+    expect(partial.auth.phase).toBe('authenticated')
+    expect(partial.models).toHaveLength(4)
+    expect(partial.models.every(model => model.tokenId === id)).toBe(true)
+    await el('composer-input').fill('仅使用我上次选择的连接')
+    await expect(el('btn-model-trigger')).toContainText('选择模型')
+    await expect(el('btn-send')).toBeDisabled()
+    expect(primary.modelRequests).toBe(counts[0]! + 1)
+    expect(readFileSync(file).equals(both)).toBe(true)
+    await el('btn-open-settings').click()
+    await el('settings-tab-tokens').click()
+    await expect(el('token-row-primary')).toContainText('连接超时')
+    await expect(el('token-row-' + id)).toContainText('4 个模型')
+    await page.screenshot({ path: join(root, 'test-results', 'continuity', 'offline.png'), scale: 'css' })
+    const refresh = page.getByRole('button', { name: '刷新模型' })
+    await refresh.click()
+    await expect(page.getByRole('button', { name: '刷新中…' })).toBeDisabled()
+    unblock?.()
+    await expect(el('token-row-primary')).toContainText('4 个模型')
+    await expect(refresh).toBeEnabled()
+    expect((await boot()).models).toHaveLength(8)
+    await expect(el('btn-model-trigger')).toHaveAttribute('title', 'claude-sonnet-4-6 · 默认 · byok')
+    await expect(el('btn-send')).toBeEnabled()
+    expect(extra.requests).toHaveLength(0)
+    writeFileSync(file, original)
+    await el('token-row-' + id).getByRole('button', { name: '移除' }).click()
+    await expect(page.getByRole('alert')).toContainText('连接已变化')
+    await page.getByRole('button', { name: '重试读取' }).click()
+    await expect(el('composer-input')).toBeVisible()
+    expect((await boot()).tokens.map(t => t.id)).toEqual(['primary'])
+    await expect(el('composer-input')).toHaveValue('仅使用我上次选择的连接')
+    expect(readFileSync(file).equals(original)).toBe(true)
+    expect(errors).toEqual([])
+  } finally {
+    unblock?.()
+    await app?.close()
+    await primary.stop()
+    await extra.stop()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
 
 for (const remove of [false, true]) {
   test('同名 Claude 连接保存、精估与' + (remove ? '移除后本地摘要' : '指定连接摘要'), async () => {

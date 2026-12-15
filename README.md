@@ -16,7 +16,7 @@ DeepSeek 从表格里读到 42 件库存。切到 Claude，告诉它新到 8 件
 
 ## 下载与安装
 
-[Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2)
+[Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.3)
 
 Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。[Mac](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) 和 [Windows](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) 的公开包各通过 7 项桌面测试。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
 
@@ -126,7 +126,7 @@ Work 比较直接执行与先规划再执行的预估费用。没有合适的低
   <img src="./docs/assets/architecture-light.png" alt="工作台经主进程连接任务引擎。引擎管理会话、检查工具权限，并通过所选连接请求模型服务。" />
 </picture>
 
-[跟着一次任务读源码](./docs/architecture.md) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/Work-1.2.2-architecture.zip)
+[跟着一次任务读源码](./docs/architecture.md) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip)
 
 ## 源码运行
 

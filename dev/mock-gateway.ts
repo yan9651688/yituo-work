@@ -24,6 +24,8 @@ export class MockYituoDesktopServer {
   private seq = 0
   readonly requests: { model: string; body: Record<string, unknown> }[] = []
   pausePlanner?: Promise<void>
+  pauseModels?: Promise<void>
+  modelRequests = 0
 
   constructor(private readonly expectedTestKey?: string) {}
 
@@ -130,6 +132,9 @@ export class MockYituoDesktopServer {
     }
 
     if (req.method === 'GET' && url === '/v1/models') {
+      this.modelRequests++
+      if (this.pauseModels) await this.pauseModels
+      if (res.destroyed) return
       const auth = String(req.headers.authorization ?? '')
       if (auth.includes('sk-ext-deepseek')) {
         this.sendJson(res, 200, {

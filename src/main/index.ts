@@ -129,22 +129,11 @@ function resolveOrigin(): string {
 
 function createCipher(): SecretCipher {
   if (process.platform !== 'linux') return safeStorage
-  if (testHome && !safeStorage.isEncryptionAvailable()) {
-    return {
-      isAsyncEncryptionAvailable: async () => true,
-      encryptStringAsync: async value => Buffer.from('devtest:' + value),
-      decryptStringAsync: async data => {
-        const text = data.toString()
-        if (!text.startsWith('devtest:')) throw new Error(CONNECTION_READ_ERROR)
-        return { result: text.slice(8) }
-      },
-    }
-  }
   return {
-    isAsyncEncryptionAvailable: async () => safeStorage.isEncryptionAvailable() &&
-      safeStorage.getSelectedStorageBackend() !== 'basic_text',
-    encryptStringAsync: async value => safeStorage.encryptString(value),
-    decryptStringAsync: async data => ({ result: safeStorage.decryptString(data) }),
+    isAsyncEncryptionAvailable: async () => await safeStorage.isAsyncEncryptionAvailable() &&
+      !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()),
+    encryptStringAsync: value => safeStorage.encryptStringAsync(value),
+    decryptStringAsync: data => safeStorage.decryptStringAsync(data),
   }
 }
 
@@ -220,6 +209,26 @@ async function restoreConnections(): Promise<void> {
   }
 }
 
+async function saveConnections(update: () => Promise<void>): Promise<void> {
+  keys.assertReadable()
+  const timer = setTimeout(() => send('auth:saving-storage', true), 1800)
+  try {
+    await update()
+  } catch (err) {
+    if (keys.unreadable) {
+      cachedTokensMeta = []
+      cachedModels = []
+      cachedPricing = createFallbackPricingCatalog()
+      authState = { phase: 'error', code: 'storage_unreadable', message: '连接已变化，请重试读取' }
+      send('auth:changed', authState)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+    send('auth:saving-storage', false)
+  }
+}
+
 function readTokenPool(): TokenPoolEntry[] {
   const pool: TokenPoolEntry[] = []
   const primaryKey = keys.get('auth:key')
@@ -288,45 +297,38 @@ async function refreshPoolModelsAndPricing(): Promise<{
   poolTopology: ModelPoolTopology
 }> {
   const pool = readTokenPool()
-  const pricing = pool.some(token => new URL(token.baseUrl).origin === origin)
-    ? await fetchYituoPricingCatalog(origin) : createFallbackPricingCatalog()
+  const signal = AbortSignal.timeout(8_000)
+  const [pricing, results] = await Promise.all([
+    pool.some(token => URL.parse(token.baseUrl)?.origin === origin)
+      ? fetchYituoPricingCatalog(origin, fetch, signal) : createFallbackPricingCatalog(),
+    Promise.allSettled(pool.map(entry => discoverModelsForToken(entry, fetch, signal))),
+  ])
   cachedPricing = pricing
 
   const tokensMeta: PublicTokenInfo[] = []
   const models: ModelDescriptor[] = []
   const seenKey = new Set<string>()
-
-  for (const entry of pool) {
-    try {
-      const discovered = await discoverModelsForToken(entry)
-      for (const m of discovered) {
-        const dedupeKey = `${m.tokenId}:${m.id}`
-        if (!seenKey.has(dedupeKey)) {
-          seenKey.add(dedupeKey)
-          models.push(m)
-        }
-      }
-      tokensMeta.push({
-        id: entry.id,
-        label: entry.label,
-        group: entry.group,
-        source: entry.source,
-        maskedKey: maskApiKey(entry.apiKey),
-        modelCount: discovered.length,
-        status: 'ok',
-      })
-    } catch (err) {
-      tokensMeta.push({
-        id: entry.id,
-        label: entry.label,
-        group: entry.group,
-        source: entry.source,
-        maskedKey: maskApiKey(entry.apiKey),
-        modelCount: 0,
-        status: 'error',
-        errorMessage: err instanceof Error ? err.message : '拉取模型失败',
-      })
+  for (const [index, result] of results.entries()) {
+    const entry = pool[index]!
+    const meta = {
+      id: entry.id,
+      label: entry.label,
+      group: entry.group,
+      source: entry.source,
+      maskedKey: maskApiKey(entry.apiKey),
     }
+    if (result.status === 'rejected') {
+      const errorMessage = result.reason?.name === 'TimeoutError' ? '连接超时，请刷新' : '拉取模型失败'
+      tokensMeta.push({ ...meta, modelCount: 0, status: 'error', errorMessage })
+      continue
+    }
+    for (const model of result.value) {
+      const dedupeKey = model.tokenId + ':' + model.id
+      if (seenKey.has(dedupeKey)) continue
+      seenKey.add(dedupeKey)
+      models.push(model)
+    }
+    tokensMeta.push({ ...meta, modelCount: result.value.length, status: 'ok' })
   }
 
   cachedTokensMeta = tokensMeta
@@ -599,7 +601,7 @@ function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: 
     if (!mainWindow || event.sender !== mainWindow.webContents) {
       throw new Error('已拒绝未知来源的 IPC 请求')
     }
-    if ((!keys || readingConnections) && channel !== 'app:bootstrap' && channel !== 'auth:quit-reading') {
+    if ((!keys || readingConnections) && channel !== 'app:bootstrap') {
       throw new Error('正在读取连接，请稍后重试')
     }
     return listener(event, ...args)
@@ -607,18 +609,18 @@ function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: 
 }
 
 function registerIpc(): void {
-  handle('app:bootstrap', async () => {
+  let initializing: Promise<BootstrapPayload> | undefined
+  async function initialize(): Promise<BootstrapPayload> {
     if (!keys || readingConnections) await loadConnections()
-    if (readTokenPool().length > 0 && cachedModels.length === 0) {
+    if (readTokenPool().length > 0 && cachedTokensMeta.length === 0) {
       await refreshPoolModelsAndPricing()
     }
     return buildBootstrap()
-  })
+  }
 
-  handle('auth:quit-reading', () => {
-    if (!readingConnections) return
-    worker.dispose()
-    app.exit(0)
+  handle('app:bootstrap', () => {
+    initializing ??= initialize().finally(() => { initializing = undefined })
+    return initializing
   })
 
   handle('auth:retry-storage', async () => {
@@ -668,7 +670,7 @@ function registerIpc(): void {
       apiKey,
       baseUrl,
     }
-    const discovered = await discoverModelsForToken(testEntry)
+    const discovered = await discoverModelsForToken(testEntry, fetch, AbortSignal.timeout(12_000))
     if (discovered.length === 0) {
       throw new Error('该 API 密钥下未发现可用模型，请检查网关地址与密钥权限')
     }
@@ -677,21 +679,21 @@ function registerIpc(): void {
       username: label,
       display_name: label,
     }
-    await keys.setEntries({
+    await saveConnections(() => keys.setEntries({
       'auth:key': apiKey,
       'auth:base_url': baseUrl,
       'auth:group': 'byok',
       'auth:user': JSON.stringify(localUser),
-    })
+    }))
     authState = { phase: 'authenticated', user: localUser, group: 'byok' }
-    send('auth:changed', authState)
     await refreshPoolModelsAndPricing()
+    send('auth:changed', authState)
     return buildBootstrap()
   })
 
   handle('auth:logout', async () => {
     await authClient.cancel()
-    await keys.delete('auth:key', 'auth:user', 'auth:group', 'auth:base_url')
+    await saveConnections(() => keys.delete('auth:key', 'auth:user', 'auth:group', 'auth:base_url'))
     authState = { phase: 'idle' }
     send('auth:changed', authState)
     await refreshPoolModelsAndPricing()
@@ -717,7 +719,7 @@ function registerIpc(): void {
       apiKey,
       baseUrl,
     }
-    const discovered = await discoverModelsForToken(testEntry)
+    const discovered = await discoverModelsForToken(testEntry, fetch, AbortSignal.timeout(12_000))
     if (discovered.length === 0) {
       throw new Error('该令牌下未发现可用模型')
     }
@@ -729,7 +731,7 @@ function registerIpc(): void {
       apiKey,
       baseUrl,
     })
-    await keys.setJson('tokens:manual', manuals)
+    await saveConnections(() => keys.setJson('tokens:manual', manuals))
     await refreshPoolModelsAndPricing()
     return buildBootstrap()
   })
@@ -737,7 +739,7 @@ function registerIpc(): void {
   handle('tokens:remove-manual', async (_e, tokenId) => {
     const id = String(tokenId ?? '')
     const manuals = (keys.getJson<StoredManualToken[]>('tokens:manual') ?? []).filter((m) => m.id !== id)
-    await keys.setJson('tokens:manual', manuals)
+    await saveConnections(() => keys.setJson('tokens:manual', manuals))
     await refreshPoolModelsAndPricing()
     return buildBootstrap()
   })
@@ -1166,16 +1168,17 @@ if (gotLock) {
       },
       {
         onState: (next) => {
+          if (keys?.unreadable) return
           authState = next
           send('auth:changed', next)
         },
         onSaveGrant: async (grant) => {
-          await keys.setEntries({
+          await saveConnections(() => keys.setEntries({
             'auth:key': grant.apiKey,
             'auth:base_url': grant.baseUrl,
             'auth:group': grant.group,
             'auth:user': JSON.stringify(grant.user),
-          })
+          }))
           await refreshPoolModelsAndPricing()
         },
         openExternal: openTrustedExternal,

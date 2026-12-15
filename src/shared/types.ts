@@ -250,7 +250,6 @@ export interface EstimateCostInput {
 export interface WorkDesktopApi {
   bootstrap(): Promise<BootstrapPayload>
   retryConnections(): Promise<BootstrapPayload>
-  quitWhileReading(): Promise<void>
   backupConnections(): Promise<BootstrapPayload>
   startAuth(entry: 'login' | 'register'): Promise<{ userCode: string }>
   reopenAuth(entry: 'login' | 'register'): Promise<void>
@@ -311,6 +310,7 @@ export interface WorkDesktopApi {
 
   onAuthChanged(listener: (state: DeviceAuthState) => void): () => void
   onReadingConnections(listener: (reading: boolean) => void): () => void
+  onSavingConnections(listener: (saving: boolean) => void): () => void
   onWorkerEvent(listener: (env: WorkerStreamEnvelope) => void): () => void
   onWorkerStatus(listener: (status: { state: 'ready' | 'restarting' | 'recovered'; message?: string }) => void): () => void
   onApprovalRequest(listener: (req: PendingApprovalEnvelope) => void): () => void

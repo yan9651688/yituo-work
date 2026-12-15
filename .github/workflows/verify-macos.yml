@@ -13,9 +13,14 @@ on:
         description: Expected SHA-256 from the release build (required for dmg)
         type: string
       upgrade:
-        description: Also reopen a 1.2.1 profile with a saved local test connection
+        description: Also reopen a previous profile with a saved local test connection
         type: boolean
         default: false
+      baseline:
+        description: Version used to save the test connection
+        type: choice
+        default: '1.2.2'
+        options: ['1.2.2', '1.2.1']
 
 permissions:
   contents: read
@@ -84,13 +89,21 @@ jobs:
         run: |
           node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
 
-      - name: Resume an encrypted test connection from Work 1.2.1
+      - name: Resume an encrypted test connection from a previous release
         if: matrix.scenario == 'upgrade'
+        env:
+          YITUO_WORK_UPGRADE_VERSION: ${{ inputs.baseline }}
         run: |
           set -euo pipefail
-          zip="$RUNNER_TEMP/Work-1.2.1.zip"
-          curl --fail --silent --show-error --location --retry 2 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.2.1/YituoWork-1.2.1-mac-arm64.zip" -o "$zip"
-          printf '%s  %s\n' c09d468a1da16bb1cf3c6a256f87e9f7416ea965172f8710317bdd517f3c1711 "$zip" | shasum -a 256 -c -
+          v="$YITUO_WORK_UPGRADE_VERSION"
+          case "$v" in
+            1.2.1) sha=c09d468a1da16bb1cf3c6a256f87e9f7416ea965172f8710317bdd517f3c1711 ;;
+            1.2.2) sha=879e894aaffc90f98d69dacbac7231f4d2c927177f383ea36f6de316d9c8189f ;;
+            *) exit 1 ;;
+          esac
+          zip="$RUNNER_TEMP/Work-$v.zip"
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v$v/YituoWork-$v-mac-arm64.zip" -o "$zip"
+          printf '%s  %s\n' "$sha" "$zip" | shasum -a 256 -c -
           ditto -x -k "$zip" "$RUNNER_TEMP/previous"
           app="$RUNNER_TEMP/previous/易拓·Work.app"
           codesign --verify --deep --strict "$app"

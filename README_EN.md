@@ -16,7 +16,7 @@ This example used the 1.2.2 desktop development build with live models and synth
 
 ## Install
 
-[Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2)
+[Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.3)
 
 The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. The published [Mac build](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) and [Windows installer](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) each passed seven desktop tests with local model fixtures. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
 
@@ -120,7 +120,7 @@ The main process manages projects and connections. If saved connections cannot b
   <img src="./docs/assets/architecture-en-light.png" alt="From Electron to an isolated engine, with separate paths for local state, approved tools and remote requests" />
 </picture>
 
-[Code walkthrough](./docs/architecture.md) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/Work-1.2.2-architecture.zip)
+[Code walkthrough](./docs/architecture.md) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip)
 
 ## Development
 

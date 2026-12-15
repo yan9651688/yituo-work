@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "易拓·Work 1.2.2",
+    "title": "易拓·Work 1.2.3",
     "subtitle": "从一句话到本地执行",
     "locale": "zh-CN",
     "output": "design/work-architecture.html",

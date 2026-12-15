@@ -161,9 +161,14 @@ it('系统加密不可用或文件刚恢复时不写入，失败后仍可重试'
   const pending = store.setEntries({ test: 'three' })
   writeFileSync(file, '{}')
   await expect(pending).rejects.toThrow('已变化')
-  await expect(store.delete('test')).rejects.toThrow('已变化')
+  await expect(store.delete('test')).rejects.toThrow('未读出')
   expect(readFileSync(file, 'utf8')).toBe('{}')
-  expect(store.get('test')).toBe('two')
+  expect(store.unreadable).toBe(true)
+  expect(store.get('test')).toBeUndefined()
+  expect(() => store.backupUnreadable()).toThrow('重试')
+  const reloaded = await KeyStore.open(root, cipher)
+  await reloaded.setEntries({ test: 'four' })
+  expect(reloaded.get('test')).toBe('four')
 })
 
 it('配置中有无效字段时不请求系统解密', async () => {

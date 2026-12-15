@@ -34,17 +34,9 @@ export function ConnectionWait({ children }: { children: ReactNode }) {
   }, [])
   if (!waiting) return children
   return (
-    <div className="yw-fade-in flex flex-col items-center gap-4">
-      <div role="status" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
-        正在读取连接，请查看系统授权提示
-      </div>
-      <button
-        type="button"
-        className="yw-transition yw-btn-secondary h-9 cursor-pointer rounded-[10px] px-4 text-[13px]"
-        onClick={() => void window.yituoWork.quitWhileReading()}
-      >
-        退出应用
-      </button>
+    <div role="status" className="yw-fade-in flex flex-col items-center gap-1">
+      <span className="text-[14px] font-medium" style={{ color: 'var(--text-primary)' }}>正在读取连接</span>
+      <span className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>如有系统授权提示，请先处理</span>
     </div>
   )
 }
@@ -117,6 +109,8 @@ export function AuthGate() {
   const [byokKey, setByokKey] = useState('')
   const [byokLabel, setByokLabel] = useState('')
   const [byokBusy, setByokBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => window.yituoWork.onSavingConnections(setSaving), [])
   const [byokErr, setByokErr] = useState<string | null>(null)
 
   const submitByok = async (): Promise<void> => {
@@ -162,7 +156,11 @@ export function AuthGate() {
           </h1>
         </div>
 
-        {auth.phase === 'error' && auth.code === 'storage_unreadable' ? (
+        {saving ? (
+          <div role="status" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
+            正在保存连接，请查看系统授权提示
+          </div>
+        ) : auth.phase === 'error' && auth.code === 'storage_unreadable' ? (
           <ConnectionRecovery message={auth.message} />
         ) : auth.phase === 'waiting' ? (
           <div className="flex flex-col gap-4">

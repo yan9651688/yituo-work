@@ -13,9 +13,14 @@ on:
         description: Expected SHA-256 from the release build (required for exe)
         type: string
       upgrade:
-        description: Also reopen a 1.2.1 profile with a saved local test connection
+        description: Also reopen a previous profile with a saved local test connection
         type: boolean
         default: false
+      baseline:
+        description: Version used to save the test connection
+        type: choice
+        default: '1.2.2'
+        options: ['1.2.2', '1.2.1']
 
 permissions:
   contents: read
@@ -79,14 +84,22 @@ jobs:
         run: |
           node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
 
-      - name: Resume an encrypted test connection from Work 1.2.1
+      - name: Resume an encrypted test connection from a previous release
         if: inputs.upgrade
+        env:
+          YITUO_WORK_UPGRADE_VERSION: ${{ inputs.baseline }}
         run: |
-          $setup = Join-Path $env:RUNNER_TEMP 'Work-1.2.1.exe'
+          $version = $env:YITUO_WORK_UPGRADE_VERSION
+          $expected = switch ($version) {
+            '1.2.1' { '115731a98359ffea3388ff26ef6aff6567d5504d93725cfe8c9864ac8499ec5a' }
+            '1.2.2' { 'dd34193f4baf559f10f52e8d1bdf7a5225c0fe7ae11a3839f0b7f61fa7e3aeb1' }
+            default { throw 'Unsupported baseline version' }
+          }
+          $setup = Join-Path $env:RUNNER_TEMP "Work-$version.exe"
           $previous = Join-Path $env:RUNNER_TEMP 'previous'
-          Invoke-WebRequest -Uri "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.2.1/YituoWork-1.2.1-win-x64.exe" -OutFile $setup
+          Invoke-WebRequest -Uri "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version/YituoWork-$version-win-x64.exe" -OutFile $setup
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
-          if ($hash -ne '115731a98359ffea3388ff26ef6aff6567d5504d93725cfe8c9864ac8499ec5a') { throw 'Baseline installer SHA-256 mismatch' }
+          if ($hash -ne $expected) { throw 'Baseline installer SHA-256 mismatch' }
           7z x -y "-o$previous" $setup '$PLUGINSDIR\app-64.7z'
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract the baseline payload' }
           7z x -y "-o$previous" (Join-Path $previous '$PLUGINSDIR\app-64.7z')

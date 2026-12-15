@@ -607,8 +607,9 @@ export function SettingsModal() {
   const [group, setGroup] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const [pending, setPending] = useState<string | null>(null)
   const [tokenErr, setTokenErr] = useState<string | null>(null)
+  const [logoutError, setLogoutError] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarErr, setAvatarErr] = useState<string | null>(null)
   const [displayNameDraft, setDisplayNameDraft] = useState(settings.userDisplayName ?? '')
@@ -618,6 +619,7 @@ export function SettingsModal() {
       setTab(initialFocus)
       setModeError(false)
       setTokenErr(null)
+      setLogoutError(false)
       setAvatarErr(null)
       setDisplayNameDraft(settings.userDisplayName ?? '')
     }
@@ -636,7 +638,7 @@ export function SettingsModal() {
 
   const submitToken = async (): Promise<void> => {
     setTokenErr(null)
-    setSubmitting(true)
+    setPending('add')
     try {
       await addManualToken({
         label: label.trim() || group.trim() || '扩展令牌',
@@ -651,7 +653,7 @@ export function SettingsModal() {
     } catch (err) {
       setTokenErr(err instanceof Error ? err.message : '添加失败')
     } finally {
-      setSubmitting(false)
+      setPending(null)
     }
   }
 
@@ -894,7 +896,12 @@ export function SettingsModal() {
                     <button
                       type="button"
                       data-testid="btn-logout"
-                      onClick={() => void logout()}
+                      disabled={!!pending}
+                      onClick={() => {
+                        setPending('logout')
+                        setLogoutError(false)
+                        void logout().catch(() => setLogoutError(true)).finally(() => setPending(null))
+                      }}
                       className="yw-transition shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] px-3 py-1.5 text-[12px] font-medium hover:opacity-90"
                       style={{
                         background: 'var(--status-err-bg)',
@@ -902,9 +909,15 @@ export function SettingsModal() {
                         border: 'none',
                       }}
                     >
-                      退出登录
+                      {pending === 'logout' ? '退出中…' : '退出登录'}
                     </button>
                   </div>
+
+                  {logoutError && (
+                    <div role="alert" className="text-[12px]" style={{ color: 'var(--status-err-fg)' }}>
+                      退出失败，连接已保留
+                    </div>
+                  )}
 
                   <div
                     className="flex items-center justify-between gap-3 pt-3"
@@ -1032,11 +1045,18 @@ export function SettingsModal() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => void refreshModels()}
+                    disabled={!!pending}
+                    onClick={() => {
+                      setPending('refresh')
+                      setTokenErr(null)
+                      void refreshModels()
+                        .catch(() => setTokenErr('刷新失败，请重试'))
+                        .finally(() => setPending(null))
+                    }}
                     className="yw-transition yw-ghost-muted inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-1 text-[11.5px]"
                   >
                     <IconRefresh size={12.5} />
-                    <span>刷新模型</span>
+                    <span>{pending === 'refresh' ? '刷新中…' : '刷新模型'}</span>
                   </button>
                 </div>
 
@@ -1058,17 +1078,26 @@ export function SettingsModal() {
                         </span>
                       </div>
                       <div className="mt-0.5 font-mono text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                        {t.maskedKey} · {t.modelCount} 个模型
+                        {t.maskedKey} · {t.status === 'error'
+                          ? <span style={{ color: 'var(--status-warn-fg)' }}>{t.errorMessage}</span>
+                          : t.modelCount + ' 个模型'}
                       </div>
                     </div>
                     {t.source === 'manual' && (
                       <button
                         type="button"
-                        onClick={() => void removeManualToken(t.id)}
+                        disabled={!!pending}
+                        onClick={() => {
+                          setPending(t.id)
+                          setTokenErr(null)
+                          void removeManualToken(t.id)
+                            .catch(() => setTokenErr('移除失败，请重试'))
+                            .finally(() => setPending(null))
+                        }}
                         className="yw-transition yw-ghost shrink-0 cursor-pointer whitespace-nowrap rounded-[7px] px-2.5 py-1 text-[12px]"
                         style={{ color: 'var(--status-err-fg)' }}
                       >
-                        移除
+                        {pending === t.id ? '移除中…' : '移除'}
                       </button>
                     )}
                   </div>
@@ -1129,11 +1158,11 @@ export function SettingsModal() {
                   <button
                     type="button"
                     data-testid="btn-submit-token"
-                    disabled={submitting || !apiKey.trim()}
+                    disabled={!!pending || !apiKey.trim()}
                     onClick={() => void submitToken()}
                     className="yw-transition yw-btn-primary cursor-pointer rounded-[9px] px-4 py-1.5 text-[12.5px] font-medium disabled:opacity-40"
                   >
-                    {submitting ? '验证中…' : '添加令牌'}
+                    {pending === 'add' ? '验证中…' : '添加令牌'}
                   </button>
                 </div>
               </div>

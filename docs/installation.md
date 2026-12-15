@@ -1,14 +1,14 @@
-# 安装易拓·Work 1.2.2
+# 安装易拓·Work 1.2.3
 
-从 [GitHub 发布页](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2) 选择与你的系统相符的文件，再下载同一版本的 [SHA256SUMS.txt](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/SHA256SUMS.txt)。
+从 [GitHub 发布页](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.3) 选择与你的系统相符的文件，再下载同一版本的 [SHA256SUMS.txt](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/SHA256SUMS.txt)。
 
 | 系统 | 安装文件 | 如何打开 |
 | --- | --- | --- |
-| Apple 芯片，macOS 12 或更高 | [DMG](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) | 打开磁盘映像，将「易拓·Work」拖入「应用程序」。 |
-| 同上，使用压缩包 | [Mac ZIP](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.zip) | 解压后把应用移入「应用程序」。 |
-| Windows x64 | [EXE](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) | 核对文件后运行安装程序。 |
+| Apple 芯片，macOS 12 或更高 | [DMG](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-mac-arm64.dmg) | 打开磁盘映像，将「易拓·Work」拖入「应用程序」。 |
+| 同上，使用压缩包 | [Mac ZIP](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-mac-arm64.zip) | 解压后把应用移入「应用程序」。 |
+| Windows x64 | [EXE](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-win-x64.exe) | 核对文件后运行安装程序。 |
 
-Mac 包使用本地临时签名，未经 Apple 公证。Windows 安装程序没有发布者签名。此版本没有提供 Intel Mac 安装包。`Work-1.2.2-architecture.zip` 是可离线浏览的架构图。
+Mac 包使用本地临时签名，未经 Apple 公证。Windows 安装程序没有发布者签名。此版本没有提供 Intel Mac 安装包。`Work-1.2.3-architecture.zip` 是可离线浏览的架构图。
 
 ## 核对下载
 
@@ -17,13 +17,13 @@ Mac 包使用本地临时签名，未经 Apple 公证。Windows 安装程序没�
 macOS 终端可逐个核对已下载的文件。
 
 ```sh
-shasum -a 256 YituoWork-1.2.2-mac-arm64.dmg
+shasum -a 256 YituoWork-1.2.3-mac-arm64.dmg
 ```
 
 Windows PowerShell 可这样查看。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -Path .\YituoWork-1.2.2-win-x64.exe
+Get-FileHash -Algorithm SHA256 -Path .\YituoWork-1.2.3-win-x64.exe
 ```
 
 若校验不符，请停止安装并从发布页重新下载。系统拦截或来源存疑时，保留系统保护，先核对版本、下载地址和文件名。仍有问题可[反馈安装问题](https://github.com/yan9651688/yituo-work/issues)，附上系统版本、芯片类型、文件名和已去掉个人信息的错误提示。请勿附上密钥或工作区内容。

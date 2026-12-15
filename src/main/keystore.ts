@@ -23,9 +23,12 @@ export class KeyStore {
     private readonly file: string,
     private readonly cipher: SecretCipher,
     private contents?: Buffer,
-    private values: Record<string, string> = {},
-    readonly unreadable = false,
+    private values: Record<string, string> | null = {},
   ) {}
+
+  get unreadable(): boolean {
+    return this.values === null
+  }
 
   static async open(root: string, cipher: SecretCipher): Promise<KeyStore> {
     mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -47,14 +50,16 @@ export class KeyStore {
       store.assertUnchanged()
       return store
     } catch {
-      return new KeyStore(file, cipher, data, {}, true)
+      return new KeyStore(file, cipher, data, null)
     }
   }
 
   private assertUnchanged(): void {
-    if (this.contents ? !existsSync(this.file) || !readFileSync(this.file).equals(this.contents) : existsSync(this.file)) {
-      throw new Error('原配置已变化，请重试读取')
-    }
+    const current = existsSync(this.file) ? readFileSync(this.file) : undefined
+    if (current ? this.contents?.equals(current) : !this.contents) return
+    this.values = null
+    this.contents = undefined
+    throw new Error('原配置已变化，请重试读取')
   }
 
   backupUnreadable(): void {
@@ -75,7 +80,7 @@ export class KeyStore {
   }
 
   get(key: string): string | undefined {
-    return this.values[key]
+    return this.values?.[key]
   }
 
   getJson<T>(key: string): T | undefined {

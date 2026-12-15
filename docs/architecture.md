@@ -7,7 +7,7 @@
   <img src="./assets/architecture-light.png" alt="桌面工作台经主进程进入任务引擎。上方管理会话和记忆，右侧控制本机工具，下方选择连接并请求模型。" />
 </picture>
 
-[下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/Work-1.2.2-architecture.zip) · [English diagram](./assets/architecture-en-light.png) · [1.2.2 代码快照](https://github.com/yan9651688/yituo-work/tree/b51612420e6ec7e54232ff3f709cee9af0b80539)
+[下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip) · [English diagram](./assets/architecture-en-light.png) · [1.2.2 代码快照](https://github.com/yan9651688/yituo-work/tree/b51612420e6ec7e54232ff3f709cee9af0b80539)
 
 图中的箭头表示调用或读写关系。工具结果再回到同一个任务引擎。会话整理、模型调度和权限检查都在本机进行，模型请求才会送往所选服务。客户端也会为登录、查询模型目录和价格等功能连接相关服务。
 

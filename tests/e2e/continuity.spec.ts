@@ -10,6 +10,7 @@ import manifest from '../../package.json' with { type: 'json' }
 const root = resolve(import.meta.dirname, '../..')
 const executablePath = process.env.YITUO_WORK_CONTINUITY_EXE
 const previous = process.env.YITUO_WORK_UPGRADE_FROM
+const baseline = process.env.YITUO_WORK_UPGRADE_VERSION || '1.2.2'
 const shots = join(root, 'test-results', previous ? 'upgrade' : 'continuity')
 const fakeKey = 'sk-e2e-mixed-local'
 const prod = !!executablePath
@@ -105,7 +106,7 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
   try {
     if (previous) {
       expect(executablePath).toBeTruthy()
-      expect(manifest.version).not.toBe('1.2.1')
+      expect(manifest.version).not.toBe(baseline)
     }
     await launch(previous && process.platform === 'darwin' ? installMac(previous) : previous)
     await el('btn-toggle-byok').click()
@@ -116,11 +117,11 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
     const start = await boot()
     expect(start.isDev).toBe(!prod)
     if (previous) {
-      expect(start.version).toBe('1.2.1')
+      expect(start.version).toBe(baseline)
       const stored = readFileSync(join(home, 'secrets.json'), 'utf8')
       expect(Object.keys(JSON.parse(stored)).length).toBeGreaterThan(0)
       expect(stored.includes(fakeKey)).toBe(false)
-      console.log('1.2.1 saved a synthetic connection in the isolated profile')
+      console.log(start.version, 'saved a synthetic connection in the isolated profile')
     }
     expect(start.models).toHaveLength(4)
     expect(start.settings.approvalMode).toBe('ask-write-and-bash')
@@ -399,28 +400,17 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
       await expect(el('btn-model-trigger')).toContainText('主导协作')
     } catch (error) {
       await shot('04-reopen-failed')
-      const quit = page.getByRole('button', { name: '退出应用' })
-      if (await quit.isVisible()) {
-        await expect(page.getByRole('status')).toContainText('正在读取连接')
+      if (await page.getByText('正在读取连接').isVisible()) {
+        await expect(page.getByRole('status')).toContainText('系统授权')
         expect(await app.evaluate(({ app }) => app.getVersion())).toBe(manifest.version)
         await expect(page.evaluate(() => window.yituoWork.backupConnections())).rejects.toThrow('正在读取连接')
         await expect(page.evaluate(() => window.yituoWork.logout())).rejects.toThrow('正在读取连接')
         expect(readFileSync(connectionFile)).toEqual(savedConnections)
         console.log('Storage pending. Window responsive. Backup and logout blocked. Original unchanged.')
-        const child = app.process()
-        page.once('close', () => console.log('Storage wait window closed'))
-        try {
-          await quit.click({ timeout: 5_000 })
-          console.log('Requested exit while storage was pending')
-          await expect.poll(() => child.exitCode, { timeout: 10_000 }).toBe(0)
-        } finally {
-          if (child.exitCode === null && !child.signalCode) {
-            console.log('Timed out exiting the isolated test instance')
-            child.kill('SIGKILL')
-          }
+        if (previous && process.env.GITHUB_ACTIONS === 'true') {
+          app.process().kill('SIGKILL')
+          console.log('Stopped the isolated test instance. Resume unverified.')
         }
-        expect(readFileSync(connectionFile)).toEqual(savedConnections)
-        console.log('Exited during pending read. Original still unchanged. Resume unverified.')
       }
       throw error
     }
