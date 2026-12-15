@@ -21,7 +21,7 @@ const logo = 'data:image/png;base64,' + readFileSync(resolve(root, 'build/icon.p
 const labels: Record<string, [typeof IconGrid, string, string]> = {
   desktop: [IconSidebarLeft, 'Workspace', 'Input and approvals'],
   host: [IconSettings, 'Main process', 'Sessions and connections'],
-  storage: [LockIcon, 'Connections', 'OS encryption and recovery'],
+  storage: [LockIcon, 'Connections', 'Async reads and recovery'],
   engine: [IconBolt, 'Task engine', 'Isolated worker process'],
   access: [IconCheck, 'Tool checks', 'Scope and approval'],
   tools: [IconSlash, 'Four tools', 'read · write · edit · bash'],
@@ -106,11 +106,16 @@ function overview(en: boolean, dark: boolean) {
   </svg>
 }
 
-const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch())
+const args = ['--disable-gpu-rasterization']
+const browser = await chromium.launch({ channel: 'chrome', args }).catch(() => chromium.launch({ args }))
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 })
   for (const en of [false, true]) for (const mode of ['light','dark']) {
     await page.setContent('<style>body{margin:0}svg{display:block}</style>' + renderToStaticMarkup(overview(en, mode === 'dark')))
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await document.querySelector('image')!.decode()
+    })
     const overflow = await page.locator('text[data-limit]').evaluateAll(list =>
       list.filter(node => (node as SVGTextElement).getComputedTextLength() > Number(node.getAttribute('data-limit'))).map(node => node.textContent))
     if (overflow.length) throw Error('Text overflow: ' + overflow.join(', '))

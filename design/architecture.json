@@ -9,7 +9,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/yan9651688/yituo-work.git",
-      "revision": "b51612420e6ec7e54232ff3f709cee9af0b80539"
+      "revision": "0a034ea2339b94b2f9bc0a0a18202c5d49c9ac5f"
     },
     "views": [
       {
@@ -57,7 +57,7 @@
           "host",
           "storage"
         ],
-        "note": "连接由系统加密。读取失败时保留原件，重试失败可备份重连。"
+        "note": "工作台先显示窗口，再读取系统加密的连接。文件已在别处更新时，停下写入，重新读取。"
       }
     ]
   },
@@ -78,14 +78,14 @@
       "sources": [
         {
           "path": "src/renderer/stores/workbench.ts",
-          "line": 829,
-          "end_line": 849,
+          "line": 833,
+          "end_line": 852,
           "label": "提交一轮任务"
         },
         {
           "path": "src/renderer/stores/workbench.ts",
-          "line": 1008,
-          "end_line": 1018,
+          "line": 1012,
+          "end_line": 1021,
           "label": "回应工具审批"
         },
         {
@@ -112,8 +112,8 @@
       "sources": [
         {
           "path": "src/main/index.ts",
-          "line": 810,
-          "end_line": 850,
+          "line": 851,
+          "end_line": 891,
           "label": "接收请求并绑定连接"
         },
         {
@@ -134,7 +134,7 @@
       "id": "storage",
       "type": "security",
       "label": "连接存储",
-      "sublabel": "系统加密与读取恢复",
+      "sublabel": "异步读取与原件保护",
       "pos": [
         293,
         408
@@ -145,22 +145,22 @@
       ],
       "sources": [
         {
-          "path": "src/main/keystore.ts",
-          "line": 19,
-          "end_line": 59,
-          "label": "读取和备份前核对原件"
-        },
-        {
-          "path": "src/main/keystore.ts",
-          "line": 108,
-          "end_line": 117,
-          "label": "写入成功才替换"
-        },
-        {
           "path": "src/main/index.ts",
-          "line": 598,
-          "end_line": 610,
-          "label": "手动重试或备份重连"
+          "line": 611,
+          "end_line": 651,
+          "label": "启动、重试与备份"
+        },
+        {
+          "path": "src/main/keystore.ts",
+          "line": 33,
+          "end_line": 75,
+          "label": "逐项读回并检查原件"
+        },
+        {
+          "path": "src/main/keystore.ts",
+          "line": 110,
+          "end_line": 138,
+          "label": "保存前重新核对文件"
         }
       ]
     },

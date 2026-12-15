@@ -18,9 +18,11 @@ This example used the 1.2.2 desktop development build with live models and synth
 
 [Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.3)
 
-The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. The published [Mac build](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) and [Windows installer](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) each passed seven desktop tests with local model fixtures. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
+The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. [Check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
 
-**Upgrading on Mac** · If you saved connections in 1.2.1, keep the previous installer and back up your data before upgrading. In a [separate upgrade test](https://github.com/yan9651688/yituo-work/actions/runs/49473257403), 1.2.2 timed out before showing its first window with the old profile. Keep your conversation and memory files intact.
+**In 1.2.3, a manual choice stays yours.** If the connection you chose for Claude times out, Work pauses sending. You can switch to a different connection or refresh the model list when yours is back. Your draft stays in place.
+
+Before upgrading on Mac, back up your data and keep the previous installer. Check for a system prompt if Work is waiting to read a saved connection. We could not confirm automatic access to the previous profile across different ad hoc signatures. [See the upgrade results](./docs/installation.md#旧版已保存连接).
 
 ## Start a task
 

@@ -34,17 +34,19 @@ E9 会产生实际费用，默认关闭，详见[实测记录](./docs/live-valid
 
 ## 验证 Windows 发布包
 
-发布后可以从 Actions 手动运行 [Verify Windows installer](./.github/workflows/verify-windows.yml)。选择与目标版本一致的代码分支，填入发版时本地保存的 EXE SHA-256。工作流从 `package.json` 读取版本，下载对应的 GitHub 安装包。校验不一致会在安装前停止。
+在 Actions 手动运行 [Verify Windows installer](./.github/workflows/verify-windows.yml)。选择目标版本的代码分支。选 `build` 时从当前源码制作安装程序。选 `exe` 时填入发版构建的 EXE SHA-256。工作流从 `package.json` 读取版本，下载对应的 GitHub 安装包。校验不一致会在安装前停止。
 
 一次运行会在临时 Windows 环境中安装、启动并卸载应用。桌面用例只使用合成数据和本地模拟服务，覆盖冷启动、同名连接、交接、记忆和长会话。截图保留七天。静默安装不覆盖用户点击安装向导时的系统提示。
 
 ## 检查升级
 
-两个打包验收流程都可勾选 `upgrade`，额外运行一次[会话接续测试](./tests/e2e/continuity.spec.ts)。它先核对 1.2.1 发布文件的 SHA-256。Mac 用独立的托管环境从 ZIP 取出旧版，在临时目录的相同路径更换应用。Windows 解开旧安装程序中的应用文件，再用已安装的新版读取旧数据。
+两个打包验收流程都可勾选 `upgrade`，额外运行一次[会话接续测试](./tests/e2e/continuity.spec.ts)。选择 `baseline` 指定 1.2.2 或 1.2.1。工作流先按固定的 SHA-256 核对旧版安装包。Mac 用独立的托管环境从 ZIP 取出旧版，在临时目录的相同路径更换应用。Windows 解开旧安装程序中的应用文件，再用已安装的新版读取旧数据。
 
 旧版保存本地模拟服务的测试连接，并在独立目录创建对话和记忆。核对版本、保存文件、用量与记忆开关后，新版需用原连接发出下一条模拟请求，再检查归档恢复。模拟服务会拒绝不匹配的连接。
 
-本地复跑时，将 `YITUO_WORK_UPGRADE_FROM` 设为 1.2.1 的可执行文件绝对路径，`YITUO_WORK_CONTINUITY_EXE` 设为当前打包可执行文件绝对路径，再运行 `node node_modules/playwright/cli.js test tests/e2e/continuity.spec.ts --output=test-results/upgrade`。请使用隔离测试账号。此流程验证同一系统账号下的应用数据升级，不覆盖跨设备迁移或安装向导。
+Mac 使用不同临时签名时，系统可能等待授权。没有授权的托管环境会记录当前窗口、重新加载后的提示、对不安全操作的拦截和文件比对，随后结束独立测试进程。此时升级用例仍报失败。相同签名下的旧格式读写另有单独的[兼容性测试](./tests/e2e/packaged.spec.ts)。
+
+本地复跑时，将 `YITUO_WORK_UPGRADE_VERSION` 设为旧版本号，默认 1.2.2。将 `YITUO_WORK_UPGRADE_FROM` 设为旧版的可执行文件绝对路径，`YITUO_WORK_CONTINUITY_EXE` 设为当前打包可执行文件绝对路径，再运行 `node node_modules/playwright/cli.js test tests/e2e/continuity.spec.ts --output=test-results/upgrade`。请使用隔离测试账号。此流程验证同一系统账号下的应用数据升级，不覆盖跨设备迁移或安装向导。
 
 ## 更新架构图
 

@@ -4,6 +4,8 @@
 
 [逐项结果](./measurements/e9-1.2.2.csv) · [开发与复测记录](./measurements/e9-1.2.2-checkpoints.csv) · [1.2.1 四种起始模型](./live-validation-1.2.1.md) · [1.2.0 对照](./live-validation-1.2.0.md)
 
+1.2.3 更新了连接读写与型号列表的加载方式。[模型内核](https://github.com/yan9651688/yituo-work/tree/0a034ea2339b94b2f9bc0a0a18202c5d49c9ac5f/packages/core/src)与 1.2.2 一致。表里的付费网关结果来自 1.2.2，1.2.3 的[桌面验证](./installation.md#发布包验证)使用合成数据和本地服务。
+
 ## 谁在回答
 
 起始配置为 Claude Sonnet 4.6，控制台分组为 `claude-官 key 转发`。分组与型号以网关显示为准，上游来源未经独立核验。切换、智能调度和委派会改变实际执行模型。74 次生成请求中，Sonnet 处理 61 次，Sol 处理 7 次，Astra 处理 5 次，Flash 处理 1 次。全部返回 HTTP 200，未记录空回复。网关报告共 91,006 个输入 Token，其中普通输入 41,105、缓存读取 37,003、缓存写入 12,898。另有 7,712 个输出 Token。

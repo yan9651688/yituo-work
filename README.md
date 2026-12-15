@@ -18,9 +18,11 @@ DeepSeek 从表格里读到 42 件库存。切到 Claude，告诉它新到 8 件
 
 [Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/YituoWork-1.2.3-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.3)
 
-Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。[Mac](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) 和 [Windows](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) 的公开包各通过 7 项桌面测试。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
+Mac 版适用于 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
 
-**Mac 升级提醒**　已保存连接的 1.2.1 用户请先保留旧安装包并备份数据。[升级复测](https://github.com/yan9651688/yituo-work/actions/runs/49473257403)中，1.2.2 打开旧配置时在窗口出现前超时。请勿删除已有会话和记忆。
+**1.2.3 让连接状态更清楚。** 你手选的 Claude 超时时，发送会暂停。另一条连接即使提供同名模型，也要等你主动切换。点「刷新模型」可找回恢复的连接，草稿仍在。
+
+Mac 升级前请备份数据并保留旧安装包。系统可能要求重新授权。若看到「正在读取连接」，请先处理系统提示。我们还没验证已保存的连接能在不同临时签名间自动接续。详见[升级验证](./docs/installation.md#旧版已保存连接)。
 
 ## 开始任务
 
