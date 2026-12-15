@@ -12,6 +12,10 @@ on:
       sha256:
         description: Expected SHA-256 from the release build (required for dmg)
         type: string
+      upgrade:
+        description: Also reopen a 1.2.1 profile with a saved local test connection
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,6 +78,20 @@ jobs:
       - name: Test the packaged app with local model fixtures
         run: |
           node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
+
+      - name: Resume an encrypted test connection from Work 1.2.1
+        if: inputs.upgrade
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/Work-1.2.1.zip"
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.2.1/YituoWork-1.2.1-mac-arm64.zip" -o "$zip"
+          printf '%s  %s\n' c09d468a1da16bb1cf3c6a256f87e9f7416ea965172f8710317bdd517f3c1711 "$zip" | shasum -a 256 -c -
+          ditto -x -k "$zip" "$RUNNER_TEMP/previous"
+          app="$RUNNER_TEMP/previous/易拓·Work.app"
+          codesign --verify --deep --strict "$app"
+          export YITUO_WORK_UPGRADE_FROM="$app/Contents/MacOS/易拓·Work"
+          test -x "$YITUO_WORK_UPGRADE_FROM"
+          node node_modules/playwright/cli.js test tests/e2e/continuity.spec.ts --output=test-results/upgrade
 
       - name: Save screenshots of synthetic fixtures
         if: always() && env.YITUO_WORK_PACKAGED_EXE != ''

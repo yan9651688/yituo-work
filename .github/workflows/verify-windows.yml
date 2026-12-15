@@ -7,6 +7,10 @@ on:
         description: Expected SHA-256 of the public x64 installer from the release build
         required: true
         type: string
+      upgrade:
+        description: Also reopen a 1.2.1 profile with a saved local test connection
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +60,22 @@ jobs:
       - name: Test the installed app with local model fixtures
         run: |
           node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
+
+      - name: Resume an encrypted test connection from Work 1.2.1
+        if: inputs.upgrade
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'Work-1.2.1.exe'
+          $previous = Join-Path $env:RUNNER_TEMP 'previous'
+          Invoke-WebRequest -Uri "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.2.1/YituoWork-1.2.1-win-x64.exe" -OutFile $setup
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          if ($hash -ne '115731a98359ffea3388ff26ef6aff6567d5504d93725cfe8c9864ac8499ec5a') { throw 'Baseline installer SHA-256 mismatch' }
+          7z x -y "-o$previous" $setup '$PLUGINSDIR\app-64.7z'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the baseline payload' }
+          7z x -y "-o$previous" (Join-Path $previous '$PLUGINSDIR\app-64.7z')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the baseline app' }
+          $env:YITUO_WORK_UPGRADE_FROM = Join-Path $previous '易拓·Work.exe'
+          if (!(Test-Path -LiteralPath $env:YITUO_WORK_UPGRADE_FROM -PathType Leaf)) { throw 'Baseline app missing' }
+          node node_modules/playwright/cli.js test tests/e2e/continuity.spec.ts --output=test-results/upgrade
 
       - name: Uninstall and verify removal
         if: always() && steps.install.outcome == 'success'

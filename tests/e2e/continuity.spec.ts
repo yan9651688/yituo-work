@@ -4,10 +4,12 @@ import { runInBackground } from './background'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { MockYituoDesktopServer } from '../../dev/mock-gateway'
+import manifest from '../../package.json' with { type: 'json' }
 
 const root = resolve(import.meta.dirname, '../..')
 const executablePath = process.env.YITUO_WORK_CONTINUITY_EXE
-const shots = join(root, 'test-results', 'continuity')
+const previous = process.env.YITUO_WORK_UPGRADE_FROM
+const shots = join(root, 'test-results', previous ? 'upgrade' : 'continuity')
 const fakeKey = 'sk-e2e-mixed-local'
 const prod = !!executablePath
 
@@ -29,9 +31,9 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
   const errors: string[] = []
   let app!: ElectronApplication
   let page!: Page
-  const launch = async () => {
-    app = await electron.launch(executablePath ? {
-      executablePath, args: ['--user-data-dir=' + home],
+  const launch = async (binary = executablePath) => {
+    app = await electron.launch(binary ? {
+      executablePath: binary, args: ['--user-data-dir=' + home],
     } : {
       args: [join(root, 'out', 'main', 'index.js')],
       env: { ...process.env, YITUO_WORK_DEV: '1', YITUO_WORK_TEST_HOME: home,
@@ -88,7 +90,8 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
   })
   let unblock: (() => void) | undefined
   try {
-    await launch()
+    if (previous) expect(executablePath).toBeTruthy()
+    await launch(previous)
     await el('btn-toggle-byok').click()
     await el('input-byok-baseurl').fill(origin + '/v1')
     await el('input-byok-key').fill(fakeKey)
@@ -96,6 +99,7 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
     await expect(el('composer-input')).toBeVisible()
     const start = await boot()
     expect(start.isDev).toBe(!prod)
+    if (previous) expect(start.version).toBe('1.2.1')
     expect(start.models).toHaveLength(4)
     expect(start.settings.approvalMode).toBe('ask-write-and-bash')
     expect(start.settings.globalMemoryMode).toBe('confirm')
@@ -357,11 +361,21 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
     await el('thread-item-' + first).hover()
     await el('archive-thread-' + first).click()
     await expect(el('thread-item-' + first)).toHaveCount(0)
+    const usage = (await boot()).activeSnapshot!.receipt!.calls.map(c => c.usage)
+    expect(usage.length).toBeGreaterThan(0)
     await app.close()
+    const beforeRestart = server.requests.length
     await launch()
     await expect(el('btn-model-trigger')).toContainText('主导协作')
-    expect((await boot()).activeThreadId).toBe(third)
+    const reopened = await boot()
+    if (prod) expect(reopened.version).toBe(manifest.version)
+    expect(reopened.activeThreadId).toBe(third)
+    expect(reopened.tokens.map(t => t.id)).toEqual(start.tokens.map(t => t.id))
+    expect(reopened.settings.globalMemoryMode).toBe('off')
+    expect(reopened.activeSnapshot?.receipt?.calls.map(c => c.usage)).toEqual(usage)
+    expect(server.requests).toHaveLength(beforeRestart)
     expect(await send('你好')).not.toContain('<global_memory>')
+    if (previous) console.log('Saved connection and thread resumed after upgrade', start.version, 'to', reopened.version)
     await expect(el('thread-item-' + first)).toHaveCount(0)
     await el('toggle-archive').click()
     await expect(el('restore-thread-' + first)).toBeVisible()
