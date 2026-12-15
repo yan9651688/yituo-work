@@ -32,9 +32,21 @@ Get-FileHash -Algorithm SHA256 -Path .\YituoWork-1.2.3-win-x64.exe
 
 ## 发布包验证
 
-从[应用源码](https://github.com/yan9651688/yituo-work/tree/0a034ea2339b94b2f9bc0a0a18202c5d49c9ac5f)打包后，[Mac 常规测试](https://github.com/yan9651688/yituo-work/actions/runs/49478231891)和 [Windows 常规测试](https://github.com/yan9651688/yituo-work/actions/runs/49478232324)各通过 9 项。包括同名模型选连接、慢连接恢复、同一签名下读取旧格式、暂停记忆、重启接续和 52 轮长对话。Mac 另有一项跨版本升级测试未通过，详情见下文。
+用公开链接下载 1.2.3 的三个安装文件，逐一核对 SHA-256。Mac 挂载 DMG 或解压 ZIP 后，检查应用版本、架构与签名完整性。Windows 为当前用户静默安装，运行后卸载，并检查可执行文件和应用归档均已移除。
 
-桌面验收使用隔离目录、合成数据和本地模拟服务，未使用个人账号，也没有模拟用户处理系统授权或首次下载时的系统提示。
+| 公开包 | 常规桌面测试 | 已保存连接的升级 |
+| --- | --- | --- |
+| [Mac DMG 首轮](https://github.com/yan9651688/yituo-work/actions/runs/49479334442) · [复测](https://github.com/yan9651688/yituo-work/actions/runs/49479889529) · [对照](https://github.com/yan9651688/yituo-work/actions/runs/49481438288) | 3 轮各 9 项通过 | [独立源码构建未能完成接续](#旧版已保存连接) |
+| [Mac ZIP](https://github.com/yan9651688/yituo-work/actions/runs/49480442319) | 9 项通过 | 本次未测 |
+| [Windows EXE 首轮](https://github.com/yan9651688/yituo-work/actions/runs/49479335840) · [复测](https://github.com/yan9651688/yituo-work/actions/runs/49479889880) · [对照](https://github.com/yan9651688/yituo-work/actions/runs/49481438037) | 3 轮各 9 项通过 | 从 1.2.2 和 1.2.1 分别升级，均通过 |
+
+常规测试涵盖同名模型选择、慢连接恢复、同一签名下读取旧格式、暂停记忆和重启接续等。使用 GitHub 托管的 Apple 芯片 Mac 和 Windows Server 2025、隔离目录、合成数据与模拟服务。未使用个人账号，未覆盖用户在浏览器下载后遇到的系统提示。
+
+[逐次记录](./measurements/packaged-1.2.3.csv)列出安装文件摘要、应用内容摘要和滚动采样。每次打开 52 轮对话和 300 行改动，[滚动预热一次再采样 120 个间隔](../tests/e2e/scroll.ts)。DMG 前两次分别有 1 次与 3 次超过 50 毫秒，最长分别为 69.1 与 366.7 毫秒。ZIP 这一轮最长为 19.1 毫秒。用例检查滚动位置与横向溢出，没有设置帧率门槛。
+
+最后一轮 DMG 和 EXE 在同一窗口滚动后，保持静止再采 120 个间隔。Mac 滚动和静止时的第 95 百分位分别为 17.8 和 33.3 毫秒，Windows 均为 15.7 毫秒。Mac 静止时也有一次超过 50 毫秒。该轮没有复现 366.7 毫秒的间隔，成因尚未确定。
+
+另外下载了 1.2.3 标签的源码压缩包，核对 409 个文件并按锁文件独立构建。主进程、预加载和界面共 9 个编译文件，逐个与 Mac 和 Windows 包里的文件比较，内容相同。
 
 ## 升级已有版本
 
@@ -48,7 +60,7 @@ Get-FileHash -Algorithm SHA256 -Path .\YituoWork-1.2.3-win-x64.exe
 
 若系统要求授权，请先核对应用来源，再决定是否允许。窗口关闭后进程也可能等待系统返回。请先处理系统提示，勿删除连接、会话或记忆。读取失败后才会出现「重试读取」。
 
-[Windows 升级测试](https://github.com/yan9651688/yituo-work/actions/runs/49478232324)在 1.2.1 保存测试连接。1.2.3 用原连接继续同一会话，重启两次后仍能接续。
+Windows 分别用 [1.2.1](https://github.com/yan9651688/yituo-work/actions/runs/49479889880) 和 [1.2.2](https://github.com/yan9651688/yituo-work/actions/runs/49479335840) 保存测试连接。安装 1.2.3 后用原连接继续同一会话，两组各重启两次，仍能接续。
 
 ## 模型列表超时
 

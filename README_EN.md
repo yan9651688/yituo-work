@@ -41,6 +41,8 @@ Paged reads use the current file without making a full snapshot. New page marker
 
 New installations ask before writes, edits and shell commands. Existing approval preferences carry over. File tools ask separately for access outside the workspace. Fully automatic mode skips approvals. Shell commands run with your account privileges and without a command sandbox. Check each command and its target paths before approving.
 
+The desktop app cannot tighten tool access mid-task. To switch to read-only mode, stop the task, check what changed, then start a new request with `Read-only:`. Stopping leaves completed actions in place. A model may propose the same command again.
+
 ## Routing
 
 Sign in with Yituo or bring your own API endpoint and key. Select a mode in the model menu. Automatic routing may send content to different connected providers.
