@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { runInBackground } from './background'
 import { packagedExecutable } from './packaged-executable'
 import { tmpdir } from 'node:os'
@@ -113,12 +113,46 @@ test('连接配置损坏时保留原件，重试读取后进入登录页', async
     await page.screenshot({ path: join(ROOT, 'test-results', 'connections-recover.png') })
     await retry.click()
     await expect(notice).toContainText('恢复配置备份')
+    await page.getByRole('button', { name: '备份重连' }).click()
+    await page.getByRole('button', { name: '取消' }).click()
     expect(readFileSync(file, 'utf8')).toBe('{')
     writeFileSync(file, '{}')
     await retry.click()
     await expect(page.getByTestId('btn-login-yituo')).toBeVisible()
     await expect(notice).toHaveCount(0)
     expect(errors).toEqual([])
+  } finally {
+    if (app) await app.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('仅明确确认后备份损坏的连接，保留会话目录和原始内容', async () => {
+  const executablePath = packagedExecutable()
+  const home = mkdtempSync(join(tmpdir(), 'work-preserve-'))
+  const file = join(home, 'secrets.json')
+  const saved = join(home, 'sample.jsonl')
+  let app: ElectronApplication | undefined
+  try {
+    writeFileSync(file, '{')
+    writeFileSync(saved, 'history')
+    app = await electron.launch({ executablePath, args: ['--user-data-dir=' + home] })
+    const page = await app.firstWindow()
+    await runInBackground(app)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await expect(button('备份重连')).toHaveCount(0)
+    await button('重试读取').click()
+    await button('备份重连').click()
+    await expect(page.getByRole('alert')).toContainText('重新登录')
+    await page.screenshot({ path: join(ROOT, 'test-results', 'connections-backup.png') })
+    expect(readFileSync(file, 'utf8')).toBe('{')
+    await button('确认备份').click()
+    await expect(page.getByTestId('btn-login-yituo')).toBeVisible()
+    const backups = readdirSync(home).filter(name => name.startsWith('connection-backup-'))
+    expect(backups).toHaveLength(1)
+    expect(readFileSync(join(home, backups[0]!, 'secrets.json'), 'utf8')).toBe('{')
+    expect(existsSync(file)).toBe(false)
+    expect(readFileSync(saved, 'utf8')).toBe('history')
   } finally {
     if (app) await app.close()
     rmSync(home, { recursive: true, force: true })

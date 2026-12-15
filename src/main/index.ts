@@ -603,6 +603,12 @@ function registerIpc(): void {
     return buildBootstrap()
   })
 
+  handle('auth:backup-storage', async () => {
+    keys.backupUnreadable()
+    loadConnections(app.getPath('userData'))
+    return buildBootstrap()
+  })
+
   handle('auth:start', async (_e, entry) => {
     keys.assertReadable()
     const mode = entry === 'register' ? 'register' : 'login'

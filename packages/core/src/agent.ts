@@ -93,11 +93,12 @@ export interface PromptRunSummary {
   stopReason: StopReason
   turns: number
   messagesAdded: number
+  pendingFollowUps?: string[]
   metrics: StreamModelMetrics[]
   workingMemory: WorkingMemory
 }
 
-const ANSWER_PROMPT = '你是易拓·Work 的本地助手。依据已有资料回答。用户限定格式时只输出所需结果，不加前言、解释或工具说明。'
+const ANSWER_PROMPT = '你是易拓·Work 的本地助手。依据已有资料回答。用户限定格式时只输出结果，严格遵守所问字段的顺序、分隔符、行数和缺失值约定，不额外添加标签、排版或解释。'
 const READ_ONLY_PROMPT = '你是易拓·Work 的本地助手。优先用现有资料，按需读取。遵守用户指定的输出格式。'
 
 const DEFAULT_SYSTEM_PROMPT = `你是易拓·Work 的本地助手。按用户限定的范围和格式完成任务。
@@ -475,7 +476,6 @@ export class AgentEngine {
   /** 立即中止正在进行的流式响应、退避等待与终端子进程 */
   abort(): void {
     if (!this.running) this.clearQueues()
-    else this.followUpQueue.length = 0
     this.abortController?.abort()
   }
 
@@ -1033,6 +1033,7 @@ export class AgentEngine {
     const metrics: StreamModelMetrics[] = []
     let turns = 0
     let messagesAdded = initialMessagesAdded
+    let pendingFollowUps: string[] = []
     let finalStopReason: StopReason = 'length'
     let overflowCompactedForCurrentTurn = false
 
@@ -1190,7 +1191,7 @@ export class AgentEngine {
             messagesAdded += this.drainSteerMessages()
             continue
           }
-          if (!signal.aborted && this.followUpQueue.length > 0) {
+          if (!signal.aborted && this.followUpQueue.length > 0 && turns < this.maxTurns) {
             const nextFollowUp = this.followUpQueue.shift()!
             this.session.appendRunEnd(assistantMsg.stopReason)
             this.resetTask()
@@ -1257,6 +1258,7 @@ export class AgentEngine {
       } finally {
         this.running = false
         this.abortController = undefined
+        pendingFollowUps = this.followUpQueue.splice(0)
         this.clearQueues()
         this.resetTask()
       }
@@ -1266,6 +1268,7 @@ export class AgentEngine {
         stopReason: finalStopReason,
         receipt: this.session.getTurnReceipt(),
         messagesAdded,
+        ...(pendingFollowUps.length ? { pendingFollowUps: [...pendingFollowUps] } : {}),
       })
     }
 
@@ -1274,6 +1277,7 @@ export class AgentEngine {
       turns,
       messagesAdded,
       metrics,
+      ...(pendingFollowUps.length ? { pendingFollowUps } : {}),
       workingMemory: this.workingMemory,
     }
   }

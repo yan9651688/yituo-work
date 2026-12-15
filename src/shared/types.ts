@@ -250,6 +250,7 @@ export interface EstimateCostInput {
 export interface WorkDesktopApi {
   bootstrap(): Promise<BootstrapPayload>
   retryConnections(): Promise<BootstrapPayload>
+  backupConnections(): Promise<BootstrapPayload>
   startAuth(entry: 'login' | 'register'): Promise<{ userCode: string }>
   reopenAuth(entry: 'login' | 'register'): Promise<void>
   cancelAuth(): Promise<void>

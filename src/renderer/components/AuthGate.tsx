@@ -17,33 +17,52 @@ const BYOK_PRESETS = [
 function ConnectionRecovery({ message }: { message: string }) {
   const applyBootstrap = useWorkbenchStore(s => s.applyBootstrap)
   const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const retry = async () => {
+  const [step, setStep] = useState<'initial' | 'retry' | 'confirm' | 'changed'>('initial')
+  const confirming = step === 'confirm'
+  const recover = async () => {
     if (pending) return
     setPending(true)
     try {
-      const data = await window.yituoWork.retryConnections()
+      const data = await (confirming ? window.yituoWork.backupConnections() : window.yituoWork.retryConnections())
       applyBootstrap(data)
-      setFailed(data.auth.phase === 'error')
+      if (data.auth.phase === 'error') setStep('retry')
     } catch {
-      setFailed(true)
+      setStep(confirming ? 'changed' : 'retry')
     } finally {
       setPending(false)
     }
   }
+  const status = {
+    initial: message,
+    retry: '请检查系统钥匙串或恢复配置备份',
+    confirm: '备份旧连接后，需重新登录',
+    changed: '未完成备份，请重试读取',
+  }
   return (
     <div className="flex flex-col gap-4">
       <div role="alert" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
-        {failed ? '请检查系统钥匙串或恢复配置备份' : message}
+        {status[step]}
       </div>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => void retry()}
-        className="yw-transition yw-btn-primary h-10 w-full cursor-pointer rounded-[10px] text-[13.5px] font-medium"
-      >
-        {pending ? '读取中…' : '重试读取'}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void recover()}
+          className="yw-transition yw-btn-primary h-10 flex-1 cursor-pointer rounded-[10px] text-[13.5px] font-medium"
+        >
+          {pending ? '处理中…' : confirming ? '确认备份' : '重试读取'}
+        </button>
+        {(step === 'retry' || confirming) && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => setStep(confirming ? 'retry' : 'confirm')}
+            className="yw-transition yw-btn-secondary h-10 flex-1 cursor-pointer rounded-[10px] text-[13.5px] font-medium"
+          >
+            {confirming ? '取消' : '备份重连'}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

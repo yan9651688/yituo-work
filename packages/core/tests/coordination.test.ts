@@ -96,6 +96,33 @@ function plan(overrides: Record<string, unknown> = {}): string {
 }
 
 describe('一轮任务的生命周期', () => {
+  it.each(['error', 'limit', 'abort'] as const)('%s 时退回排队的追问，不发送给下一项任务', async exit => {
+    const h = harness((_, n) => {
+      if (n > 1) return '新回答'
+      h.engine.queueFollowUp('尚未发送的追问')
+      if (exit === 'abort') h.engine.abort()
+      if (exit === 'limit') return { name: 'read', args: { path: 'missing' } }
+      return ''
+    }, { maxTurns: 1, maxStreamRetries: 0 })
+    const result = await h.engine.prompt('处理当前任务')
+    expect(result.pendingFollowUps).toEqual(['尚未发送的追问'])
+    expect(h.events.at(-1)).toMatchObject({ type: 'agent_end', pendingFollowUps: ['尚未发送的追问'] })
+    expect(h.engine.pendingFollowUpCount).toBe(0)
+    await h.engine.prompt('新任务')
+    expect(h.requests).toHaveLength(2)
+    expect(JSON.stringify(h.requests)).not.toContain('尚未发送的追问')
+  })
+
+  it('最后一轮已答完时退回追问，不记为已发送', async () => {
+    const h = harness(() => {
+      h.engine.queueFollowUp('另一道题')
+      return '首题答案'
+    }, { maxTurns: 1 })
+    const result = await h.engine.prompt('首题')
+    expect(result).toMatchObject({ stopReason: 'stop', pendingFollowUps: ['另一道题'] })
+    expect(JSON.stringify(h.session.getPathToLeaf())).not.toContain('另一道题')
+  })
+
   it('规划时已占用会话。停止后，迟到的规划不能再启动执行者', async () => {
     const wait = deferred<string>()
     const entered = deferred<void>()

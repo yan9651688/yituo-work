@@ -13,6 +13,7 @@ const subscribe = <T>(channel: string, listener: (value: T) => void): (() => voi
 const api: WorkDesktopApi = {
   bootstrap: () => invoke('app:bootstrap'),
   retryConnections: () => invoke('auth:retry-storage'),
+  backupConnections: () => invoke('auth:backup-storage'),
   startAuth: (entry) => invoke('auth:start', entry),
   reopenAuth: (entry) => invoke('auth:reopen', entry),
   cancelAuth: () => invoke('auth:cancel'),

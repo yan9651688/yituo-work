@@ -395,7 +395,7 @@ export interface ModelStreamDelta {
 
 export type AgentEvent =
   | { type: 'agent_start'; sessionId: string; model: string; vendor: Vendor }
-  | { type: 'agent_end'; sessionId: string; stopReason: StopReason; messagesAdded: number; receipt?: TurnReceipt }
+  | { type: 'agent_end'; sessionId: string; stopReason: StopReason; messagesAdded: number; receipt?: TurnReceipt; pendingFollowUps?: string[] }
   | { type: 'turn_start'; turnIndex: number; model: string; vendor: Vendor; tokenLabel: string; tokenId: string; thinkingLevel: ThinkingLevel }
   | { type: 'turn_end'; turnIndex: number; message: AssistantMessage; toolResults: ToolResultMessage[] }
   | {

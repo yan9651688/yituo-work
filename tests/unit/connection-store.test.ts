@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -74,4 +74,33 @@ it('保存和移除遇到加密失败，进程内与重启后的选择一致', (
   store.delete('first')
   expect(new KeyStore(root, cipher).get('first')).toBeUndefined()
   expect(store.get('second')).toBe('existing')
+})
+
+it('仅备份无法读出的旧配置，后续保存不改变备份字节', () => {
+  const { root, file, cipher } = fixture()
+  new KeyStore(root, cipher).setEntries({ original: 'sample' })
+  const before = readFileSync(file)
+  const locked = new KeyStore(root, { ...cipher, decryptString() { throw Error('unavailable') } })
+  expect(locked.unreadable).toBe(true)
+  locked.backupUnreadable()
+  expect(existsSync(file)).toBe(false)
+  const paths = readdirSync(root)
+  expect(paths).toHaveLength(1)
+  const backup = join(root, paths[0]!, 'secrets.json')
+  const fresh = new KeyStore(root, cipher)
+  fresh.setEntries({ original: 'next' })
+  expect(() => fresh.backupUnreadable()).toThrow()
+  expect(() => locked.backupUnreadable()).toThrow()
+  expect(readFileSync(backup)).toEqual(before)
+  expect(new KeyStore(root, cipher).get('original')).toBe('next')
+})
+
+it('用户已在外部修复时，备份操作不移动修复后的配置', () => {
+  const { root, file, cipher } = fixture()
+  writeFileSync(file, '{')
+  const store = new KeyStore(root, cipher)
+  writeFileSync(file, '{}')
+  expect(() => store.backupUnreadable()).toThrow('重试')
+  expect(readFileSync(file, 'utf8')).toBe('{}')
+  expect(readdirSync(root)).toEqual(['secrets.json'])
 })

@@ -5,8 +5,8 @@
  * - 正式版本强制要求系统钥匙串/凭据服务可用，不可用时拒绝保存。
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 export interface SecretCipher {
   isEncryptionAvailable(): boolean
@@ -18,6 +18,7 @@ export const CONNECTION_READ_ERROR = '连接未读出，原配置已保留'
 
 export class KeyStore {
   private readonly file: string
+  private readonly failedContents?: Buffer
   private values: Record<string, string> = {}
   readonly unreadable: boolean = false
 
@@ -29,15 +30,31 @@ export class KeyStore {
     this.file = join(root, 'secrets.json')
     if (!existsSync(this.file)) return
 
+    let data: Buffer | undefined
     try {
-      const encrypted: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
+      data = readFileSync(this.file)
+      const encrypted: unknown = JSON.parse(data.toString('utf8'))
       if (!encrypted || typeof encrypted !== 'object' || Array.isArray(encrypted)) throw new Error(CONNECTION_READ_ERROR)
       this.values = Object.fromEntries(Object.entries(encrypted).map(([key, value]) => {
         if (typeof value !== 'string') throw new Error(CONNECTION_READ_ERROR)
         return [key, this.cipher.decryptString(Buffer.from(value, 'base64'))]
       }))
     } catch {
+      this.failedContents = data
       this.unreadable = true
+    }
+  }
+
+  backupUnreadable(): void {
+    if (!this.unreadable || !this.failedContents || !readFileSync(this.file).equals(this.failedContents)) {
+      throw new Error('原配置已变化，请重试读取')
+    }
+    const target = mkdtempSync(join(dirname(this.file), 'connection-backup-'))
+    try {
+      renameSync(this.file, join(target, 'secrets.json'))
+    } catch {
+      rmdirSync(target)
+      throw new Error('备份失败，原配置已保留')
     }
   }
 
