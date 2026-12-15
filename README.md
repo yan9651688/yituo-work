@@ -20,7 +20,7 @@ DeepSeek 从表格里读到 42 件库存。切到 Claude，告诉它新到 8 件
 
 Mac 版适用于 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
 
-**1.2.3 让连接状态更清楚。** 你手选的 Claude 超时时，发送会暂停。另一条连接即使提供同名模型，也要等你主动切换。点「刷新模型」可找回恢复的连接，草稿仍在。
+**手选哪个连接，就发给哪个连接。** 假设两条连接都有 Claude。1.2.3 启动时，如果你上次选的那条连接加载模型列表超时，发送会暂停。你可以主动改选，或等连接恢复后点「刷新模型」。草稿仍在。
 
 Mac 升级前请备份数据并保留旧安装包。系统可能要求重新授权。若看到「正在读取连接」，请先处理系统提示。我们还没验证已保存的连接能在不同临时签名间自动接续。详见[升级验证](./docs/installation.md#旧版已保存连接)。
 
@@ -128,7 +128,7 @@ Work 比较直接执行与先规划再执行的预估费用。没有合适的低
   <img src="./docs/assets/architecture-light.png" alt="工作台经主进程连接任务引擎。引擎管理会话、检查工具权限，并通过所选连接请求模型服务。" />
 </picture>
 
-[跟着一次任务读源码](./docs/architecture.md) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip)
+[跟着一次任务读源码](./docs/architecture.md) · [看五条路径](./docs/architecture.md#按路径读图) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip)
 
 ## 源码运行
 

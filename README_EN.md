@@ -20,7 +20,7 @@ This example used the 1.2.2 desktop development build with live models and synth
 
 The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. [Check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
 
-**In 1.2.3, a manual choice stays yours.** If the connection you chose for Claude times out, Work pauses sending. You can switch to a different connection or refresh the model list when yours is back. Your draft stays in place.
+**Work 1.2.3 respects your choice of provider.** Say two connections offer Claude. If the one you picked times out while loading its model list at startup, Work pauses sending. Choose another connection or refresh the list when yours is back. Your draft stays in place.
 
 Before upgrading on Mac, back up your data and keep the previous installer. Check for a system prompt if Work is waiting to read a saved connection. We could not confirm automatic access to the previous profile across different ad hoc signatures. [See the upgrade results](./docs/installation.md#旧版已保存连接).
 
@@ -122,7 +122,7 @@ The main process manages projects and connections. If saved connections cannot b
   <img src="./docs/assets/architecture-en-light.png" alt="From Electron to an isolated engine, with separate paths for local state, approved tools and remote requests" />
 </picture>
 
-[Code walkthrough](./docs/architecture.md) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip)
+[Code walkthrough](./docs/architecture.md) · [Five paths through the diagram](./docs/architecture.md#按路径读图) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.3/Work-1.2.3-architecture.zip)
 
 ## Development
 
