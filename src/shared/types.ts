@@ -20,6 +20,7 @@ import type {
   ToolApprovalMode,
   ToolApprovalRequest,
   TurnCostEstimate,
+  TurnReceipt,
   Vendor,
   WorkingMemory,
 } from '@yituo-work/core'
@@ -68,13 +69,24 @@ export interface ProjectInfo {
   createdAt: string
 }
 
+export interface ThreadSelection {
+  modelId: string
+  tokenId: string
+  thinkingLevel: ThinkingLevel
+  routingMode: RoutingMode
+}
+
 export interface ThreadSummary {
   id: string
   projectId: string
   title: string
   sessionPath: string
   updatedAt: string
+  archivedAt?: string
+  selection?: ThreadSelection
   lastModelId?: string
+  lastTokenId?: string
+  lastThinkingLevel?: ThinkingLevel
   lastVendor?: Vendor
   lastTokenLabel?: string
   messageCount: number
@@ -91,8 +103,10 @@ export interface FileDiffItem {
 
 export interface ThreadSnapshot {
   thread: ThreadSummary
+  receipt?: TurnReceipt
+  approval?: PendingApprovalEnvelope
   entries: Array<
-    | { id: string; type: 'message'; timestamp: string; message: CanonicalMessage }
+    | { id: string; type: 'message'; timestamp: string; message: CanonicalMessage; receipt?: TurnReceipt }
     | {
         id: string
         type: 'model_change'
@@ -112,6 +126,7 @@ export interface ThreadSnapshot {
         summarizedCount?: number
         summarySource?: 'llm' | 'deterministic'
         summaryModel?: string
+        summaryTokens?: number
         readFiles: string[]
         modifiedFiles: string[]
         summary: string
@@ -167,9 +182,14 @@ export interface BootstrapPayload {
   poolTopology: ModelPoolTopology
   projects: ProjectInfo[]
   threads: ThreadSummary[]
+  archivedThreads: ThreadSummary[]
+  runningThreads: string[]
+  awaitingApproval: string[]
   activeThreadId: string | null
   activeSnapshot: ThreadSnapshot | null
   globalMemories: GlobalMemoryItem[]
+  memoryError?: string
+  recoveryNotice?: string
   settings: AppSettings
   pets: PetItem[]
   skills: SkillDescriptor[]
@@ -211,14 +231,12 @@ export interface SendPromptInput {
   routingMode?: RoutingMode
 }
 
-export interface SwitchModelInput {
+export interface SwitchModelInput extends ThreadSelection {
   threadId: string
-  modelId: string
-  tokenId: string
-  thinkingLevel: ThinkingLevel
 }
 
 export interface EstimateCostInput {
+  routingMode?: RoutingMode
   threadId: string
   draftText: string
   attachments?: AttachmentRef[]
@@ -249,9 +267,11 @@ export interface WorkDesktopApi {
   addProject(dirPath?: string): Promise<BootstrapPayload>
   createThread(projectId: string, title?: string): Promise<{ thread: ThreadSummary; snapshot: ThreadSnapshot }>
   selectThread(threadId: string): Promise<ThreadSnapshot>
+  getThread(threadId: string): Promise<ThreadSnapshot>
+  setThreadArchived(threadId: string, archived: boolean): Promise<BootstrapPayload>
   deleteThread(threadId: string): Promise<BootstrapPayload>
 
-  sendPrompt(input: SendPromptInput): Promise<void>
+  sendPrompt(input: SendPromptInput): Promise<ThreadSummary>
   continueThread(input: Omit<SendPromptInput, 'text'>): Promise<void>
   abortThread(threadId: string): Promise<void>
   switchModel(input: SwitchModelInput): Promise<{ coldCacheEstimatedTokens: number }>
@@ -261,11 +281,12 @@ export interface WorkDesktopApi {
   estimateTurnCost(input: EstimateCostInput): Promise<TurnCostEstimate>
   resolveApproval(threadId: string, toolCallId: string, decision: ToolApprovalDecision): Promise<void>
 
-  updateWorkingMemory(threadId: string, memory: WorkingMemory): Promise<WorkingMemory>
-  addGlobalMemory(input: { scope: 'global' | 'project'; projectPath?: string; content: string }): Promise<GlobalMemoryItem[]>
+  updateWorkingMemory(threadId: string, memory: Pick<WorkingMemory, 'goal' | 'nextStep'>): Promise<WorkingMemory>
+  addGlobalMemory(input: { scope: 'global' | 'project'; threadId?: string; content: string }): Promise<GlobalMemoryItem[]>
   updateGlobalMemory(id: string, content: string): Promise<GlobalMemoryItem[]>
   approveGlobalMemory(id: string): Promise<GlobalMemoryItem[]>
   deleteGlobalMemory(id: string): Promise<GlobalMemoryItem[]>
+  restoreGlobalMemory(id: string): Promise<GlobalMemoryItem[]>
   updateSettings(partial: Partial<AppSettings>): Promise<AppSettings>
 
   listPets(): Promise<PetItem[]>
@@ -283,14 +304,12 @@ export interface WorkDesktopApi {
 
   /** 仅开发/E2E 沙箱模式下可用：触发工作进程崩溃并验证自动无损恢复 */
   debugCrashWorker?(): Promise<void>
-  /** 仅开发/E2E 沙箱模式下可用：为指定会话注入 50 轮长对话 + 5000 行大 Diff 性能测试夹具 */
-  debugSeedLongThread?(threadId: string, rounds?: number): Promise<ThreadSnapshot>
 
   onAuthChanged(listener: (state: DeviceAuthState) => void): () => void
   onWorkerEvent(listener: (env: WorkerStreamEnvelope) => void): () => void
   onWorkerStatus(listener: (status: { state: 'ready' | 'restarting' | 'recovered'; message?: string }) => void): () => void
   onApprovalRequest(listener: (req: PendingApprovalEnvelope) => void): () => void
-  onGlobalMemoryChanged(listener: (items: GlobalMemoryItem[]) => void): () => void
+  onGlobalMemoryChanged(listener: (view: Pick<BootstrapPayload, 'globalMemories' | 'memoryError'>) => void): () => void
 }
 
 export type YituoWorkApi = WorkDesktopApi

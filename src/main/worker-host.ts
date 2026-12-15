@@ -11,6 +11,7 @@ import type { GlobalMemoryItem } from '@yituo-work/core'
 import type { PendingApprovalEnvelope, WorkerStreamEnvelope } from '../shared/types'
 
 export interface WorkerHostCallbacks {
+  onConfigured(data: { globalMemories: GlobalMemoryItem[]; memoryError?: string }): void
   onAgentEvent(envelope: WorkerStreamEnvelope): void
   onApprovalRequest(req: PendingApprovalEnvelope): void
   onGlobalMemoryChanged(items: GlobalMemoryItem[]): void
@@ -45,7 +46,7 @@ export class AgentWorkerHost {
     })
     this.child = child
 
-    this.readyPromise = new Promise<void>((resolve, reject) => {
+    const started = new Promise<void>((resolve, reject) => {
       const onMsg = (raw: unknown): void => {
         const msg = raw as Record<string, unknown>
         if (msg?.type === 'ready') {
@@ -102,18 +103,18 @@ export class AgentWorkerHost {
       if (this.disposed) return
       this.callbacks.onStatus({
         state: 'restarting',
-        message: `工作进程已重启恢复（code=${code}）`,
+        message: '正在恢复会话…',
       })
       void this.spawnInternal(true).catch(() => undefined)
     })
 
+    this.readyPromise = started.then(async () => {
+      if (this.lastConfigurePayload) await this.sendRequest(child, 'configure', this.lastConfigurePayload)
+    })
     await this.readyPromise
-    if (this.lastConfigurePayload) {
-      await this.call('configure', this.lastConfigurePayload)
-    }
     this.callbacks.onStatus({
       state: isRestart ? 'recovered' : 'ready',
-      message: isRestart ? '工作进程已从树状 JSONL 无损恢复' : undefined,
+      message: isRestart ? '会话已恢复' : undefined,
     })
   }
 
@@ -128,10 +129,20 @@ export class AgentWorkerHost {
     const child = this.child
     if (!child) throw new Error('工作进程未就绪')
 
+    return this.sendRequest(child, op, payload)
+  }
+
+  private sendRequest<T>(child: UtilityProcess, op: string, payload?: Record<string, unknown>): Promise<T> {
     const reqId = randomUUID()
     return new Promise<T>((resolve, reject) => {
       this.pendingRpc.set(reqId, {
-        resolve: (v) => resolve(v as T),
+        resolve: (v) => {
+          if (op === 'configure') {
+            this.lastConfigurePayload = payload
+            this.callbacks.onConfigured(v as { globalMemories: GlobalMemoryItem[]; memoryError?: string })
+          }
+          resolve(v as T)
+        },
         reject,
       })
       child.postMessage({ reqId, op, payload })

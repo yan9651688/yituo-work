@@ -1,11 +1,5 @@
-/**
- * 底部悬浮 Composer（Codex / Antigravity 级极简悬浮输入体验）：
- * - 20px 大圆角 + 三层苹果柔影 + 聚焦态柔亮边框
- * - 底部全部工具控件采用零边框幽灵按钮，hover 轻柔显底色，彻底告别“框套框”
- * - 宽裕模型名宽度 + 智能令牌标签（单令牌极淡简洁，多令牌清晰标识），零双省略号
- */
-
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
+import { BrandMark } from './BrandMark'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import type {
   AttachmentRef,
   RoutingMode,
@@ -14,6 +8,7 @@ import type {
   ThinkingLevel,
   Vendor,
 } from '@yituo-work/core'
+import { requestsReadOnly } from '../../../packages/core/src/context'
 import { formatUsdEstimate } from '../../shared/format'
 import {
   matchSkillsByKeywords,
@@ -87,7 +82,7 @@ function formatTriggerTokenTag(tokenLabel: string, tokenCount: number): string {
   return trimmed.length <= 12 ? trimmed : '默认'
 }
 
-export function Composer() {
+export function Composer({ empty }: { empty: boolean }) {
   const models = useWorkbenchStore((s) => s.models)
   const tokens = useWorkbenchStore((s) => s.tokens)
   const poolTopology = useWorkbenchStore((s) => s.poolTopology)
@@ -134,13 +129,14 @@ export function Composer() {
   const dragDepthRef = useRef(0)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const initialTop = useRef<number | null>(null)
+  const compacting = useWorkbenchStore(s => s.compactionState.active && s.compactionState.threadId === s.activeThreadId)
   const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   const activeModel = useMemo(
     () =>
-      models.find((m) => m.id === selectedModelId && m.tokenId === selectedTokenId) ??
-      models.find((m) => m.id === selectedModelId) ??
-      models[0],
+      models.find((m) => m.id === selectedModelId && m.tokenId === selectedTokenId),
     [models, selectedModelId, selectedTokenId],
   )
 
@@ -299,17 +295,58 @@ export function Composer() {
       .filter((g) => g.items.length > 0)
   }, [models, query])
 
+  const routingMode = useWorkbenchStore(s => s.routingMode)
   const isRunning = Boolean(snapshot?.isRunning)
-  const canSend = Boolean((draft.trim() || pendingAttachments.length > 0 || activeSkillChips.length > 0) && activeModel)
+  const readOnly = useMemo(() => requestsReadOnly(draft), [draft])
+  const canSend = !compacting && Boolean((draft.trim() || pendingAttachments.length > 0 || activeSkillChips.length > 0) && activeModel)
   const hasImageAttachment = pendingAttachments.some((a) => a.kind === 'image')
-  const needsVisionFallback = Boolean(hasImageAttachment && activeModel && !activeModel.supportsVision)
+  const needsVisionFallback = Boolean(hasImageAttachment && activeModel && !activeModel.supportsVision && (routingMode === 'manual' || !poolTopology.visionFallback))
   const fallbackVisionModel = useMemo(
     () => (needsVisionFallback ? models.find((m) => m.supportsVision) ?? null : null),
     [needsVisionFallback, models],
   )
   const tokenTag = activeModel ? formatTriggerTokenTag(activeModel.tokenLabel, tokens.length) : ''
-  const routingMode: RoutingMode = settings.routingMode ?? 'manual'
   const brainModel = poolTopology.brain ?? activeModel
+
+  useLayoutEffect(() => {
+    const input = textareaRef.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = Math.min(input.scrollHeight, 180) + 'px'
+  }, [draft])
+
+  useLayoutEffect(() => {
+    const el = anchorRef.current
+    if (!el) return
+    if (empty) {
+      initialTop.current = el.getBoundingClientRect().top
+    } else if (initialTop.current !== null) {
+      const from = initialTop.current - el.getBoundingClientRect().top
+      initialTop.current = null
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        el.animate([{ transform: 'translateY(' + from + 'px)' }, { transform: 'none' }], {
+          duration: 220, easing: getComputedStyle(el).getPropertyValue('--ease-apple').trim(),
+        })
+      }
+    }
+  }, [empty, draft])
+
+  useLayoutEffect(() => {
+    const el = anchorRef.current
+    if (!el || !(modelPopOpen || slashMenuOpen || costPopOpen)) return
+    const resize = () => {
+      const top = el.getBoundingClientRect().top
+      el.style.setProperty('--menu-height', Math.max(160, top - 64) + 'px')
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    window.addEventListener('resize', resize)
+    return () => {
+      window.removeEventListener('resize', resize)
+      observer.disconnect()
+    }
+  }, [modelPopOpen, slashMenuOpen, costPopOpen, empty])
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>): void => {
     const items = Array.from(e.clipboardData?.items ?? [])
@@ -388,13 +425,19 @@ export function Composer() {
   }
 
   return (
-    <div ref={wrapperRef} className="relative shrink-0 px-4 pt-2 pb-5 lg:px-6">
-      <div className="relative mx-auto max-w-[740px]">
+    <div ref={wrapperRef} className="yw-composer relative shrink-0 px-4 pt-2 pb-5 lg:px-6">
+      {empty && (
+        <div className="yw-start mb-6 flex flex-col items-center gap-3" data-covered={modelPopOpen || costPopOpen || slashMenuOpen}>
+          <BrandMark size={36} />
+          <h2 className="m-0 text-[24px] font-medium tracking-[-0.025em]">开始新任务</h2>
+        </div>
+      )}
+      <div ref={anchorRef} className="yw-anchor relative mx-auto max-w-[740px]">
         {/* 类 Antigravity 斜杠命令与热门 Skill 弹层 */}
         {slashMenuOpen && (
           <div
             data-testid="slash-menu"
-            className="yw-popover-enter absolute bottom-full left-0 z-30 mb-2.5 w-full max-w-[540px] overflow-hidden rounded-[14px]"
+            className="yw-menu yw-popover-enter absolute bottom-full left-0 z-30 mb-2.5 w-full max-w-[540px] overflow-hidden rounded-[14px]"
             style={{
               background: 'var(--bg-elevated)',
               border: '1px solid var(--border-strong)',
@@ -549,14 +592,14 @@ export function Composer() {
         {modelPopOpen && (
           <div
             data-testid="model-popover"
-            className="yw-popover-enter absolute bottom-full left-0 z-30 mb-2.5 w-[388px] max-w-full overflow-hidden rounded-[14px]"
+            className="yw-menu yw-popover-enter absolute bottom-full left-0 z-30 mb-2.5 w-[388px] max-w-full overflow-hidden rounded-[14px]"
             style={{
               background: 'var(--bg-elevated)',
               border: '1px solid var(--border-strong)',
               boxShadow: 'var(--shadow-popover)',
             }}
           >
-            {/* v1.1 路由模式三段切换：手动 / 智能路由 / 大脑协作 */}
+
             <div
               className="flex flex-col gap-2 px-3 py-2.5"
               style={{
@@ -567,14 +610,15 @@ export function Composer() {
               <div className="yw-segmented grid grid-cols-3 gap-0.5">
                 {(
                   [
-                    ['manual', '手动锁定'],
-                    ['auto', '智能路由'],
-                    ['brain-collab', '大脑协作'],
+                    ['manual', '手动'],
+                    ['auto', '智能调度'],
+                    ['brain-collab', '主导协作'],
                   ] as Array<[RoutingMode, string]>
                 ).map(([modeKey, modeLabel]) => (
                   <button
                     key={modeKey}
                     type="button"
+                    disabled={isRunning || compacting}
                     data-testid={`routing-mode-${modeKey}`}
                     data-active={routingMode === modeKey ? 'true' : 'false'}
                     onClick={() => void setRoutingMode(modeKey)}
@@ -594,7 +638,7 @@ export function Composer() {
                   <div className="flex min-w-0 items-center gap-1.5 truncate">
                     <IconBolt size={11.5} className="shrink-0" style={{ color: 'var(--skill-accent-fg)' }} />
                     <span className="shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      大脑
+                      主模型
                     </span>
                     <span className="truncate font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
                       {brainModel.id}
@@ -615,7 +659,7 @@ export function Composer() {
                     }}
                     className="yw-transition yw-ghost-muted shrink-0 cursor-pointer rounded-[5px] px-1.5 py-0.5 text-[11px]"
                   >
-                    指定大脑
+                    指定主模型
                   </button>
                 </div>
               )}
@@ -663,7 +707,7 @@ export function Composer() {
                       <span>{group.label}</span>
                     </div>
                     {group.items.map((m) => {
-                      const selected = m.id === activeModel?.id && m.tokenId === activeModel?.tokenId
+                      const selected = routingMode === 'manual' && m.id === activeModel?.id && m.tokenId === activeModel?.tokenId
                       return (
                         <button
                           key={`${m.tokenId}:${m.id}`}
@@ -707,20 +751,9 @@ export function Composer() {
               className="flex items-center justify-between gap-2 px-2.5 py-2"
               style={{ borderTop: '1px solid var(--border-hairline)', background: 'var(--bg-canvas)' }}
             >
-              <div className="yw-segmented inline-flex gap-0.5">
-                {EFFORT_ORDER.map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    data-active={thinkingLevel === lvl ? 'true' : 'false'}
-                    onClick={() => setThinkingLevel(lvl)}
-                    className="yw-transition yw-segmented-btn cursor-pointer rounded-[6px] px-2 py-0.5 text-[11px]"
-                  >
-                    {EFFORT_LABELS[lvl]}
-                  </button>
-                ))}
-              </div>
-
+              <span className="truncate text-[11.5px] text-[var(--text-secondary)]">
+                {routingMode === 'manual' ? '仅用所选模型' : routingMode === 'auto' ? '按任务选择已连接的模型' : '主模型可委派给已连接的模型'}
+              </span>
               <button
                 type="button"
                 data-testid="btn-add-token-shortcut"
@@ -731,7 +764,7 @@ export function Composer() {
                 className="yw-transition yw-ghost inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-1 text-[11.5px]"
               >
                 <IconPlus size={12} />
-                <span>补齐令牌</span>
+                <span>添加令牌</span>
               </button>
             </div>
           </div>
@@ -741,7 +774,7 @@ export function Composer() {
         {costPopOpen && costEstimate && (
           <div
             data-testid="cost-popover"
-            className="yw-popover-enter absolute right-0 bottom-full z-30 mb-2.5 w-[316px] rounded-[14px] p-4"
+            className="yw-estimate yw-popover-enter absolute right-0 bottom-full z-30 mb-2.5 w-[316px] max-w-full rounded-[14px] p-4"
             style={{
               background: 'var(--bg-elevated)',
               border: '1px solid var(--border-strong)',
@@ -750,7 +783,7 @@ export function Composer() {
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[13px] font-medium" style={{ color: 'var(--text-primary)' }}>
-                单次成本预估
+                执行预估
               </span>
               <span
                 className="rounded-[6px] px-2 py-0.5 text-[11px]"
@@ -759,19 +792,19 @@ export function Composer() {
                   color: costEstimate.isColdCache ? 'var(--status-warn-fg)' : 'var(--text-secondary)',
                 }}
               >
-                {costEstimate.isColdCache ? '冷缓存重传' : '热缓存'}
+                {costEstimate.isColdCache ? '切换模型' : costEstimate.estimatedCachedTokens ? '预计复用' : '未计缓存'}
               </span>
             </div>
 
             <div className="mb-3.5 flex flex-col gap-1.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
               <div className="flex justify-between">
-                <span>本次调用</span>
+                <span className="min-w-0 truncate" title={costEstimate.modelId}>{costEstimate.modelId}</span>
                 <span className="font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
                   {formatUsdEstimate(costEstimate.singleTurnUsd)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>预计总计（{costEstimate.estimatedTurns} 轮）</span>
+                <span>预计 {costEstimate.estimatedTurns} 轮{routingMode === 'manual' ? '' : '，不含调度'}</span>
                 <span className="font-mono">{formatUsdEstimate(costEstimate.taskTotalUsd)}</span>
               </div>
               <div className="flex justify-between text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
@@ -783,7 +816,8 @@ export function Composer() {
               <div className="flex justify-between text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
                 <span>计费归属</span>
                 <span>
-                  {costEstimate.tokenLabel}（×{costEstimate.groupRatio}）
+                  {costEstimate.tokenLabel}{costEstimate.priceSource === 'live-pricing'
+                    ? '（×' + costEstimate.groupRatio + '）' : ' · 参考价'}
                 </span>
               </div>
               {costEstimate.reason && (
@@ -809,7 +843,7 @@ export function Composer() {
                 <button
                   type="button"
                   onClick={() => {
-                    const alt = models.find((m) => m.id === costEstimate.cheapAlternative!.modelId)
+                    const alt = models.find(m => m.id === costEstimate.cheapAlternative!.modelId && m.tokenId === costEstimate.cheapAlternative!.tokenId)
                     if (alt) {
                       setCostPopOpen(false)
                       void selectModel(alt.id, alt.tokenId)
@@ -963,12 +997,17 @@ export function Composer() {
             </div>
           )}
 
-          {/* 激活的命令与关键词自动触发 Skill 高亮芯片条 */}
-          {activeSkillChips.length > 0 && (
+          {(readOnly || activeSkillChips.length > 0) && (
             <div
               data-testid="active-skills-bar"
               className="mb-2 flex flex-wrap items-center gap-1.5"
             >
+              {readOnly && (
+                <span className="yw-popover-enter yw-cmd-chip rounded-[8px] px-2 py-1 text-[11.5px]" role="status"
+                  data-testid="readonly-scope" title="本轮仅可读取文件">
+                  只读
+                </span>
+              )}
               {activeSkillChips.map((chip) => {
                 const isSkill =
                   chip.source === 'builtin-skill' ||
@@ -1088,7 +1127,8 @@ export function Composer() {
                 void sendPrompt()
               }
             }}
-            placeholder="输入任务或 / 调用命令，Enter 发送，Shift+Enter 换行"
+            aria-label="任务输入"
+            placeholder="输入任务，或按 / 选技能"
             rows={2}
             className="w-full resize-none bg-transparent text-[14px] font-normal leading-[1.6] outline-none"
             style={{
@@ -1134,6 +1174,8 @@ export function Composer() {
               <button
                 type="button"
                 data-testid="btn-model-trigger"
+                disabled={isRunning || compacting}
+                aria-expanded={modelPopOpen}
                 data-active={modelPopOpen ? 'true' : 'false'}
                 onClick={() => {
                   setCostPopOpen(false)
@@ -1142,7 +1184,7 @@ export function Composer() {
                 }}
                 title={
                   routingMode !== 'manual' && brainModel
-                    ? `${routingMode === 'brain-collab' ? '大脑协作' : '智能路由'} · 大脑 ${brainModel.id}`
+                    ? `${routingMode === 'brain-collab' ? '主导协作' : '智能调度'} · 主模型 ${brainModel.id}`
                     : activeModel
                       ? `${activeModel.id} · ${activeModel.tokenLabel}`
                       : '选择模型'
@@ -1162,9 +1204,9 @@ export function Composer() {
                   style={{ color: 'var(--text-primary)' }}
                 >
                   {routingMode === 'brain-collab'
-                    ? '大脑协作'
+                    ? '主导协作'
                     : routingMode === 'auto'
-                      ? '智能路由'
+                      ? '智能调度'
                       : activeModel?.id || '选择模型'}
                 </span>
                 {routingMode !== 'manual' && brainModel ? (
@@ -1198,9 +1240,10 @@ export function Composer() {
                 />
               </button>
 
-              <div className="relative shrink-0">
+              {routingMode === 'manual' && activeModel?.supportsReasoning && <div className="relative shrink-0">
                 <button
                   type="button"
+                  disabled={isRunning || compacting}
                   data-testid="btn-thinking-trigger"
                   data-active={effortPopOpen ? 'true' : 'false'}
                   onClick={() => {
@@ -1252,12 +1295,12 @@ export function Composer() {
                     })}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
 
             {/* 右下：单次成本预估 + 发送/停止圆钮 */}
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              {costEstimate && (
+              {costEstimate && (draft.trim() || pendingAttachments.length > 0 || activeSkillChips.length > 0 || costPopOpen) && (
                 <button
                   type="button"
                   data-testid="btn-cost-estimate"
@@ -1270,7 +1313,8 @@ export function Composer() {
                   className="yw-transition yw-ghost-muted inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[8px] px-2 font-mono text-[11.5px] font-normal"
                 >
                   <span>
-                    {costEstimate.estimator === 'cheap-model-refined' ? '精估' : '预估'}{' '}
+                    {costEstimate.estimator === 'cheap-model-refined' ? '精估' :
+                      costEstimate.priceSource === 'fallback-table' ? '参考' : '预估'}{' '}
                     {formatUsdEstimate(costEstimate.singleTurnUsd)}
                   </span>
                   {settings.showColdCacheEstimate && costEstimate.isColdCache && (
@@ -1318,6 +1362,29 @@ export function Composer() {
           </div>
         </div>
       </div>
+      {empty && (
+        <div
+          data-testid="starters"
+          className="yw-starters mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12.5px]"
+          style={{ visibility: draft || pendingAttachments.length || activeSkillChips.length ? 'hidden' : 'visible' }}
+        >
+          {[
+            ['审查改动', '审查工作区最近的改动，指出可能的回归。'],
+            ['排查报错', '帮我排查当前项目的构建报错。'],
+            ['补写测试', '检查最近改动的模块，补齐边界测试。'],
+          ].map(([label, text]) => (
+            <button
+              key={label}
+              type="button"
+              className="yw-transition yw-ghost-muted cursor-pointer rounded-[8px] px-3 py-1.5"
+              onClick={() => {
+                setDraft(text!)
+                textareaRef.current?.focus()
+              }}
+            >{label}</button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

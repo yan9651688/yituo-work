@@ -28,5 +28,9 @@ jobs:
       - name: Run unit tests
         run: bun run test
 
-      - name: Verify E6 routing benchmark
-        run: bun run exp:e6
+      - name: Check routing and task budgets offline
+        run: |
+          bun run exp:e6
+          git diff --exit-code -- experiments/e6-smart-routing-report.json
+          bun run exp:e7 > "$RUNNER_TEMP/work-task-budget.json"
+          bun run exp:e8 > "$RUNNER_TEMP/work-routing-overhead.json"

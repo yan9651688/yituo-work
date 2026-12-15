@@ -26,6 +26,7 @@ import type {
   SkillDescriptor,
   SkillInvocationRef,
   ThreadSnapshot,
+  ThreadSelection,
   ThreadSummary,
   WorkerStreamEnvelope,
 } from '../../shared/types'
@@ -85,14 +86,20 @@ interface WorkbenchState {
   poolTopology: ModelPoolTopology
   projects: ProjectInfo[]
   threads: ThreadSummary[]
+  archivedThreads: ThreadSummary[]
   activeThreadId: string | null
   snapshot: ThreadSnapshot | null
   globalMemories: GlobalMemoryItem[]
+  memoryError?: string
+  recoveryNotice?: string
+  awaitingApproval: string[]
+  runningThreads: string[]
   pets: PetItem[]
   skills: SkillDescriptor[]
   settings: AppSettings
   petSignal: PetSignal | null
 
+  routingMode: RoutingMode
   selectedModelId: string
   selectedTokenId: string
   thinkingLevel: ThinkingLevel
@@ -132,9 +139,9 @@ interface WorkbenchState {
   refreshModels(): Promise<void>
 
   addProject(dirPath?: string): Promise<void>
-  createThread(projectId: string): Promise<void>
+  createThread(projectId: string, handoffDraft?: string): Promise<void>
   selectThread(threadId: string): Promise<void>
-  deleteThread(threadId: string): Promise<void>
+  manageThread(threadId: string, action: 'archive' | 'restore' | 'trash'): Promise<void>
 
   setDraft(text: string): void
   appendDraftQuote(text: string): void
@@ -150,6 +157,8 @@ interface WorkbenchState {
   refreshSkills(): Promise<void>
   executeActionCommand(command: string): Promise<void>
   selectModel(modelId: string, tokenId: string): Promise<void>
+  updateSelection(selection: Partial<ThreadSelection>): Promise<void>
+  refreshSnapshot(threadId: string): Promise<void>
   setRoutingMode(mode: RoutingMode): Promise<void>
   setPreferredBrain(modelId: string, tokenId: string): Promise<void>
   setThinkingLevel(level: ThinkingLevel): void
@@ -161,11 +170,12 @@ interface WorkbenchState {
   refreshCostEstimate(useCheapModel?: boolean): Promise<void>
   resolveApproval(decision: ToolApprovalDecision): Promise<void>
 
-  updateWorkingMemory(memory: WorkingMemory): Promise<void>
+  updateWorkingMemory(memory: Pick<WorkingMemory, 'goal' | 'nextStep'>): Promise<void>
   addGlobalMemory(scope: 'global' | 'project', content: string): Promise<void>
   updateGlobalMemory(id: string, content: string): Promise<void>
   approveGlobalMemory(id: string): Promise<void>
   deleteGlobalMemory(id: string): Promise<void>
+  restoreGlobalMemory(id: string): Promise<void>
   updateSettings(partial: Partial<AppSettings>): Promise<void>
   refreshPets(): Promise<void>
   pickAvatar(): Promise<void>
@@ -234,8 +244,8 @@ function nextPetSignal(kind: PetSignal['kind']): PetSignal {
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
-  approvalMode: 'auto-all',
-  globalMemoryMode: 'auto',
+  approvalMode: 'ask-write-and-bash',
+  globalMemoryMode: 'confirm',
   helperModelId: '',
   showColdCacheEstimate: true,
   petEnabled: true,
@@ -265,33 +275,62 @@ function mergePendingAttachments(
   return next
 }
 
-function activeModelExists(
-  models: ModelDescriptor[],
-  selectedModelId: string,
-  selectedTokenId: string,
-): boolean {
-  if (models.length === 0) return false
-  return Boolean(
-    models.find((m) => m.id === selectedModelId && m.tokenId === selectedTokenId) ??
-      models.find((m) => m.id === selectedModelId) ??
-      models[0],
-  )
+let navigation = 0
+let selectionRequest = 0
+let snapshotRequest = 0
+let estimateRequest = 0
+type Draft = Pick<WorkbenchState, 'draft' | 'pendingAttachments' | 'selectedSkills' | 'dismissedAutoSkillIds'>
+const drafts = new Map<string, Draft>()
+
+function currentDraft(s: WorkbenchState): Draft {
+  const { draft, pendingAttachments, selectedSkills, dismissedAutoSkillIds } = s
+  return { draft, pendingAttachments, selectedSkills, dismissedAutoSkillIds }
 }
 
-function pickDefaultModel(
-  models: ModelDescriptor[],
-  currentModelId: string,
-  currentTokenId: string,
-): { modelId: string; tokenId: string } {
-  if (currentModelId && models.some((m) => m.id === currentModelId && m.tokenId === currentTokenId)) {
-    return { modelId: currentModelId, tokenId: currentTokenId }
+function restoreDraft(s: WorkbenchState, id: string | null): Draft {
+  if (s.activeThreadId === id) return currentDraft(s)
+  if (s.activeThreadId) {
+    if (s.draft || s.pendingAttachments.length || s.selectedSkills.length) drafts.set(s.activeThreadId, currentDraft(s))
+    else drafts.delete(s.activeThreadId)
   }
-  const preferred =
-    models.find((m) => m.vendor === 'codex') ??
-    models.find((m) => m.vendor === 'claude') ??
-    models.find((m) => m.vendor === 'deepseek') ??
-    models[0]
-  return preferred ? { modelId: preferred.id, tokenId: preferred.tokenId } : { modelId: '', tokenId: '' }
+  const saved = id && drafts.get(id)
+  if (id) drafts.delete(id)
+  return saved || { draft: '', selectedSkills: [], pendingAttachments: [], dismissedAutoSkillIds: [] }
+}
+
+function threadSelection(models: ModelDescriptor[], thread: ThreadSummary | undefined, settings: AppSettings) {
+  const saved = thread?.selection
+  const modelId = saved?.modelId ?? thread?.lastModelId
+  const tokenId = saved?.tokenId ?? thread?.lastTokenId
+  const routingMode = saved?.routingMode ?? settings.routingMode
+  const matching = models.filter(m => m.id === modelId)
+  const selected = matching.find(m => m.tokenId === tokenId) ??
+    (tokenId ? undefined : matching.find(m => m.tokenLabel === thread?.lastTokenLabel) ?? (matching.length === 1 ? matching[0] : undefined))
+  const preferred = modelId && routingMode === 'manual' ? selected : selected ?? models.find(m => m.vendor === 'codex') ?? models[0]
+  return {
+    selectedModelId: preferred?.id ?? '',
+    selectedTokenId: preferred?.tokenId ?? '',
+    thinkingLevel: preferred?.supportsReasoning ? saved?.thinkingLevel ?? thread?.lastThinkingLevel ?? 'high' as const : 'off' as const,
+    routingMode,
+  }
+}
+
+function openThread(s: WorkbenchState, snapshot: ThreadSnapshot, skills: SkillDescriptor[]) {
+  const { thread } = snapshot
+  const isNew = thread.id !== s.activeThreadId
+  const showChanges = snapshot.diffs.length > 0 && window.innerWidth >= 960
+  ++snapshotRequest
+  ++estimateRequest
+  return {
+    ...restoreDraft(s, thread.id),
+    ...threadSelection(s.models, thread, s.settings),
+    activeThreadId: thread.id, snapshot, skills,
+    pendingApproval: snapshot.approval ?? null, lastRouteEvent: snapshot.receipt?.route ?? null,
+    streamingText: '', streamingThinking: '', activeTools: [], costEstimate: null, refiningCost: false,
+    compactNotice: null, errorBanner: null,
+    ...(isNew && (s.rightTab === 'diff' || window.innerWidth < 960) ? { rightOpen: showChanges } : {}),
+    ...(window.innerWidth < 760 ? { sidebarOpen: false } : {}),
+  }
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
@@ -307,9 +346,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   poolTopology: { isHeterogeneous: false, healthyModelCount: 0 },
   projects: [],
   threads: [],
+  archivedThreads: [],
   activeThreadId: null,
   snapshot: null,
   globalMemories: [],
+  awaitingApproval: [],
+  runningThreads: [],
+  routingMode: 'manual',
   pets: [],
   skills: [],
   settings: { ...DEFAULT_SETTINGS },
@@ -344,7 +387,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   applyBootstrap(data) {
     const prevActiveId = get().activeThreadId
     const wasReady = get().ready
-    const picked = pickDefaultModel(data.models, get().selectedModelId, get().selectedTokenId)
+    const picked = threadSelection(data.models, data.activeSnapshot?.thread, data.settings)
     const shouldAutoOpenRight =
       (!wasReady || data.activeThreadId !== prevActiveId) &&
       (data.activeSnapshot?.diffs.length ?? 0) > 0
@@ -361,18 +404,24 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       poolTopology: data.poolTopology ?? { isHeterogeneous: false, healthyModelCount: data.models.length },
       projects: data.projects,
       threads: data.threads,
+      archivedThreads: data.archivedThreads,
       activeThreadId: data.activeThreadId,
+      runningThreads: data.runningThreads,
+      awaitingApproval: data.awaitingApproval,
       snapshot: data.activeSnapshot,
       globalMemories: data.globalMemories,
       pets: Array.isArray(data.pets) ? data.pets : get().pets,
       skills: Array.isArray(data.skills) ? data.skills : get().skills,
       settings: { ...DEFAULT_SETTINGS, ...data.settings },
-      selectedModelId: picked.modelId,
-      selectedTokenId: picked.tokenId,
-      ...(data.activeThreadId !== prevActiveId
-        ? { pendingAttachments: [], selectedSkills: [], dismissedAutoSkillIds: [] }
-        : {}),
-      ...(shouldAutoOpenRight ? { rightOpen: true } : {}),
+      memoryError: data.memoryError,
+      ...(!wasReady && { recoveryNotice: data.recoveryNotice }),
+      pendingApproval: data.activeSnapshot?.approval ?? null,
+      lastRouteEvent: data.activeSnapshot?.receipt?.route ?? null,
+      ...picked,
+      ...restoreDraft(get(), data.activeThreadId),
+      ...(prevActiveId !== data.activeThreadId ? { streamingText: '', streamingThinking: '', activeTools: [], costEstimate: null } : {}),
+      ...(shouldAutoOpenRight && window.innerWidth >= 960 ? { rightOpen: true } : {}),
+      ...(!wasReady && window.innerWidth < 760 ? { sidebarOpen: false } : {}),
     })
   },
 
@@ -391,20 +440,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       window.yituoWork.onWorkerEvent((env) => get().handleWorkerEvent(env)),
       window.yituoWork.onWorkerStatus((status) => {
         if (status.state === 'restarting') {
-          set({ workerNotice: '工作内核重启中…' })
+          ++snapshotRequest
+          set({ workerNotice: '正在恢复会话…', pendingApproval: null, awaitingApproval: [], runningThreads: [],
+            streamingText: '', streamingThinking: '', activeTools: [], compactionState: emptyCompactionState() })
         } else if (status.state === 'recovered') {
-          set({ workerNotice: '已从会话日志无损恢复' })
-          const activeId = get().activeThreadId
-          if (activeId) {
-            void window.yituoWork.selectThread(activeId).then((snapshot) => set({ snapshot }))
-          }
+          set({ workerNotice: '会话已恢复' })
+          const id = get().activeThreadId
+          if (id) void get().refreshSnapshot(id)
           setTimeout(() => {
-            if (get().workerNotice === '已从会话日志无损恢复') set({ workerNotice: null })
+            if (get().workerNotice === '会话已恢复') set({ workerNotice: null })
           }, 3000)
         }
       }),
-      window.yituoWork.onApprovalRequest((req) => set({ pendingApproval: req })),
-      window.yituoWork.onGlobalMemoryChanged((items) => set({ globalMemories: items })),
+      window.yituoWork.onApprovalRequest(req => set(s => ({
+        awaitingApproval: [...new Set([...s.awaitingApproval, req.threadId])],
+        ...(req.threadId === s.activeThreadId ? { pendingApproval: req } : {}),
+      }))),
+      window.yituoWork.onGlobalMemoryChanged(({ globalMemories, memoryError }) => set({ globalMemories, memoryError })),
     ]
 
     const data = await window.yituoWork.bootstrap()
@@ -460,15 +512,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   async refreshModels() {
     const res = await window.yituoWork.refreshModels()
-    const picked = pickDefaultModel(res.models, get().selectedModelId, get().selectedTokenId)
+    const picked = threadSelection(res.models, get().snapshot?.thread, get().settings)
     set({
       tokens: res.tokens,
       models: res.models,
       pricing: res.pricing,
       helperModel: res.helperModel ?? null,
       poolTopology: res.poolTopology ?? get().poolTopology,
-      selectedModelId: picked.modelId,
-      selectedTokenId: picked.tokenId,
+      ...picked,
     })
     void get().refreshCostEstimate(false)
   },
@@ -478,47 +529,78 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     get().applyBootstrap(data)
   },
 
-  async createThread(projectId) {
-    const { thread, snapshot } = await window.yituoWork.createThread(projectId)
-    set((s) => ({
-      threads: [thread, ...s.threads.filter((t) => t.id !== thread.id)],
-      activeThreadId: thread.id,
-      snapshot,
-      pendingAttachments: [],
-      selectedSkills: [],
-      dismissedAutoSkillIds: [],
-      streamingText: '',
-      streamingThinking: '',
-      activeTools: [],
-      lastRouteEvent: null,
-      ...(s.rightTab === 'diff' ? { rightOpen: false } : {}),
-    }))
-    void get().refreshSkills()
-    void get().refreshCostEstimate(false)
+  async createThread(projectId, handoffDraft) {
+    const request = ++navigation
+    try {
+      const { thread, snapshot } = await window.yituoWork.createThread(projectId)
+      if (handoffDraft) {
+        drafts.set(thread.id, { draft: handoffDraft, selectedSkills: [], pendingAttachments: [], dismissedAutoSkillIds: [] })
+      }
+      const skills = await window.yituoWork.listSkills(thread.id)
+      set(s => ({
+        threads: [thread, ...s.threads.filter(t => t.id !== thread.id)],
+        ...(request === navigation ? openThread(s, snapshot, skills) : {}),
+        ...(request === navigation && handoffDraft ? { rightOpen: false } : {}),
+      }))
+      if (request === navigation) void get().refreshCostEstimate(false)
+    } catch (err) {
+      if (request === navigation) set({ errorBanner: err instanceof Error ? err.message : '新建会话失败' })
+    }
   },
 
   async selectThread(threadId) {
-    const snapshot = await window.yituoWork.selectThread(threadId)
-    set({
-      activeThreadId: threadId,
-      snapshot,
-      pendingAttachments: [],
-      selectedSkills: [],
-      dismissedAutoSkillIds: [],
-      streamingText: '',
-      streamingThinking: '',
-      activeTools: [],
-      pendingApproval: null,
-      lastRouteEvent: null,
-      ...(snapshot.diffs.length > 0 ? { rightOpen: true } : {}),
-    })
-    void get().refreshSkills()
-    void get().refreshCostEstimate(false)
+    const request = ++navigation
+    try {
+      const [snapshot, skills] = await Promise.all([
+        window.yituoWork.selectThread(threadId), window.yituoWork.listSkills(threadId),
+      ])
+      if (request !== navigation) return
+      set(s => openThread(s, snapshot, skills))
+      if (snapshot.isRunning) await get().refreshSnapshot(threadId)
+      void get().refreshCostEstimate(false)
+    } catch (err) {
+      if (request === navigation) set({ errorBanner: err instanceof Error ? err.message : '打开会话失败' })
+    }
   },
 
-  async deleteThread(threadId) {
-    const data = await window.yituoWork.deleteThread(threadId)
-    get().applyBootstrap(data)
+  async refreshSnapshot(threadId) {
+    if (get().activeThreadId !== threadId) return
+    const request = ++snapshotRequest
+    try {
+      const snapshot = await window.yituoWork.getThread(threadId)
+      if (request !== snapshotRequest || get().activeThreadId !== threadId) return
+      set(s => ({
+        snapshot,
+        lastRouteEvent: snapshot.receipt?.route ?? null,
+        pendingApproval: snapshot.approval ?? null,
+        threads: s.threads.map(t => t.id === threadId ? snapshot.thread : t),
+      }))
+    } catch (err) {
+      if (request === snapshotRequest && get().activeThreadId === threadId) {
+        set({ errorBanner: err instanceof Error ? err.message : '刷新会话失败' })
+      }
+    }
+  },
+
+  async manageThread(threadId, action) {
+    const request = ++navigation
+    try {
+      const data = await (action === 'trash'
+        ? window.yituoWork.deleteThread(threadId)
+        : window.yituoWork.setThreadArchived(threadId, action === 'archive'))
+      if (request === navigation && data.activeThreadId !== get().activeThreadId && data.activeSnapshot) {
+        set(s => ({
+          ...openThread(s, data.activeSnapshot!, data.skills),
+          threads: data.threads, archivedThreads: data.archivedThreads,
+        }))
+        void get().refreshCostEstimate(false)
+      } else {
+        set({ threads: data.threads, archivedThreads: data.archivedThreads })
+      }
+      if (action === 'trash' && !data.archivedThreads.some(t => t.id === threadId)) drafts.delete(threadId)
+    } catch (err) {
+      set({ errorBanner: err instanceof Error ? err.message : '整理会话失败' })
+    }
   },
 
   setDraft(text) {
@@ -629,7 +711,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const activeId = get().activeThreadId ?? undefined
     try {
       const skills = await window.yituoWork.listSkills(activeId)
-      set({ skills })
+      if (get().activeThreadId === activeId) set({ skills })
     } catch {
       // 忽略偶发刷新失败
     }
@@ -656,30 +738,43 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   async selectModel(modelId, tokenId) {
-    const activeId = get().activeThreadId
-    set({ selectedModelId: modelId, selectedTokenId: tokenId })
-    if (get().settings.routingMode !== 'manual') {
-      await get().updateSettings({ routingMode: 'manual' })
-    }
-    if (activeId) {
-      try {
-        await window.yituoWork.switchModel({
-          threadId: activeId,
-          modelId,
-          tokenId,
-          thinkingLevel: get().thinkingLevel,
-        })
-        const snapshot = await window.yituoWork.selectThread(activeId)
-        set({ snapshot, petSignal: nextPetSignal('wave') })
-      } catch (err) {
-        set({ errorBanner: err instanceof Error ? err.message : '切换模型失败' })
-      }
-      void get().refreshCostEstimate(false)
-    }
+    await get().updateSelection({ modelId, tokenId, routingMode: 'manual' })
   },
 
   async setRoutingMode(mode) {
-    await get().updateSettings({ routingMode: mode })
+    await get().updateSelection({ routingMode: mode })
+  },
+
+  async updateSelection(patch) {
+    const s = get()
+    const id = s.activeThreadId
+    if (!id || s.snapshot?.isRunning || (s.compactionState.active && s.compactionState.threadId === id)) return
+    const selection = {
+      modelId: s.selectedModelId, tokenId: s.selectedTokenId,
+      thinkingLevel: s.thinkingLevel, routingMode: s.routingMode, ...patch,
+    }
+    const model = s.models.find(m => m.id === selection.modelId && m.tokenId === selection.tokenId)
+    if (!model) return
+    if (!model.supportsReasoning) selection.thinkingLevel = 'off'
+    const request = ++selectionRequest
+    ++snapshotRequest
+    set({
+      selectedModelId: model.id, selectedTokenId: model.tokenId,
+      thinkingLevel: selection.thinkingLevel, routingMode: selection.routingMode,
+      costEstimate: null, errorBanner: null,
+    })
+    try {
+      await window.yituoWork.switchModel({ threadId: id, ...selection })
+      if (get().activeThreadId !== id || request !== selectionRequest) return
+      if (!get().snapshot?.isRunning) await get().refreshSnapshot(id)
+      if (patch.modelId) set({ petSignal: nextPetSignal('wave') })
+      void get().refreshCostEstimate(false)
+    } catch (err) {
+      if (get().activeThreadId === id && request === selectionRequest) {
+        set({ ...threadSelection(s.models, s.snapshot?.thread, s.settings),
+          errorBanner: err instanceof Error ? err.message : '切换模型失败' })
+      }
+    }
   },
 
   async setPreferredBrain(modelId, tokenId) {
@@ -690,7 +785,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   setThinkingLevel(level) {
-    set({ thinkingLevel: level })
+    void get().updateSelection({ thinkingLevel: level })
   },
 
   async sendPrompt() {
@@ -708,7 +803,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } = get()
     const rawTrimmed = draft.trim()
     const attachments = pendingAttachments
-    if (!activeThreadId || snapshot?.isRunning) return
+    if (!activeThreadId || !snapshot || snapshot.isRunning || (get().compactionState.active && get().compactionState.threadId === activeThreadId)) return
 
     // 支持直接输入 /compact、/clear、/memory 等工作台动作命令回车触发
     const leadingSlash = rawTrimmed ? parseLeadingSlashCommand(rawTrimmed, skills) : null
@@ -735,9 +830,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     )
 
     if (!textToSend && attachments.length === 0 && invokedSkills.length === 0) return
-    if (!activeModelExists(get().models, selectedModelId, selectedTokenId)) return
+    if (!get().models.some(m => m.id === selectedModelId && m.tokenId === selectedTokenId)) return
+    const saved = currentDraft(get())
+    ++snapshotRequest
 
     set({
+      snapshot: { ...snapshot, isRunning: true, receipt: undefined },
       draft: '',
       pendingAttachments: [],
       selectedSkills: [],
@@ -749,7 +847,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       lastRouteEvent: null,
     })
     try {
-      await window.yituoWork.sendPrompt({
+      const thread = await window.yituoWork.sendPrompt({
         threadId: activeThreadId,
         text: textToSend || (invokedSkills.length > 0 ? `请按 /${invokedSkills[0]!.command} 执行。` : ''),
         attachments: attachments.length > 0 ? attachments : undefined,
@@ -757,40 +855,47 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         modelId: selectedModelId,
         tokenId: selectedTokenId,
         thinkingLevel,
-        routingMode: get().settings.routingMode,
+        routingMode: get().routingMode,
       })
-      const data = await window.yituoWork.bootstrap()
-      set({ threads: data.threads })
+      set(s => ({
+        threads: [thread, ...s.threads.filter(t => t.id !== thread.id)],
+        ...(s.activeThreadId === thread.id && s.snapshot ? { snapshot: { ...s.snapshot, thread } } : {}),
+      }))
     } catch (err) {
-      set({
-        errorBanner: err instanceof Error ? err.message : '发送失败',
-        draft: rawTrimmed,
-        pendingAttachments: attachments,
-        selectedSkills: manualList,
-      })
+      if (get().activeThreadId === activeThreadId) {
+        set({ ...saved, snapshot, lastRouteEvent: snapshot.receipt?.route ?? null,
+          errorBanner: err instanceof Error ? err.message : '发送失败' })
+      } else {
+        drafts.set(activeThreadId, saved)
+      }
     }
   },
 
   async continueThread() {
-    const { activeThreadId, selectedModelId, selectedTokenId, thinkingLevel } = get()
-    if (!activeThreadId) return
-    set({ errorBanner: null, streamingText: '', streamingThinking: '', activeTools: [] })
+    const { activeThreadId, selectedModelId, selectedTokenId, thinkingLevel, snapshot, routingMode, compactionState } = get()
+    if (!activeThreadId || !snapshot?.receipt?.canContinue || snapshot.isRunning ||
+      (compactionState.active && compactionState.threadId === activeThreadId)) return
+    const latest = snapshot.entries.findLast(e => e.type === 'message' && e.message.role === 'user' && e.message.intent !== 'steer')
+    const invokedSkills = latest?.type === 'message' && latest.message.role === 'user' ? latest.message.invokedSkills : undefined
+    ++snapshotRequest
+    set({ snapshot: { ...snapshot, isRunning: true }, errorBanner: null, streamingText: '', streamingThinking: '', activeTools: [] })
     try {
       await window.yituoWork.continueThread({
-        threadId: activeThreadId,
-        modelId: selectedModelId,
-        tokenId: selectedTokenId,
-        thinkingLevel,
+        threadId: activeThreadId, modelId: selectedModelId, tokenId: selectedTokenId, thinkingLevel, invokedSkills, routingMode,
       })
     } catch (err) {
-      set({ errorBanner: err instanceof Error ? err.message : '续跑失败' })
+      if (get().activeThreadId === activeThreadId) set({ snapshot, errorBanner: err instanceof Error ? err.message : '继续失败' })
     }
   },
 
   async abortThread() {
     const activeId = get().activeThreadId
     if (!activeId) return
-    await window.yituoWork.abortThread(activeId)
+    try {
+      await window.yituoWork.abortThread(activeId)
+    } catch {
+      await get().refreshSnapshot(activeId)
+    }
   },
 
   async compactThread() {
@@ -836,6 +941,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
 
       const stillOnThread = get().activeThreadId === activeId
+      if (get().compactionState.threadId !== activeId) return
+      if (!stillOnThread) {
+        set({ compactionState: emptyCompactionState() })
+        return
+      }
       set({
         compactionState: emptyCompactionState(),
         ...(stillOnThread ? { snapshot: res.snapshot } : {}),
@@ -843,14 +953,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       })
 
       if (res.status === 'compacted') {
-        const before = res.tokensBefore ?? 0
-        const after = res.tokensAfter
-        if (before > 0 && typeof after === 'number' && after < before) {
-          const savedPct = Math.max(1, Math.round(((before - after) / before) * 100))
-          showCompactNotice('success', `已压缩 · 省 ${savedPct}%`)
-        } else {
-          showCompactNotice('success', '已完成压缩')
-        }
+        showCompactNotice('success', '已压缩')
         void get().refreshCostEstimate(false)
       } else if (res.status === 'noop') {
         showCompactNotice('info', res.reason || '当前上下文较短，暂无需压缩')
@@ -860,7 +963,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         showCompactNotice('warn', res.reason || '任务生成中，暂不可压缩')
       }
     } catch (err) {
+      if (get().compactionState.threadId !== activeId) return
       set({ compactionState: emptyCompactionState() })
+      if (get().activeThreadId !== activeId) return
       showCompactNotice('warn', err instanceof Error ? err.message : '压缩失败')
     }
   },
@@ -882,6 +987,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedModelId,
       selectedTokenId,
     } = get()
+    const request = ++estimateRequest
     if (!activeThreadId || !selectedModelId) return
     const effectiveSkills = resolveEffectiveInvokedSkills(
       draft,
@@ -898,9 +1004,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         invokedSkillIds: effectiveSkills.map((s) => s.id),
         modelId: selectedModelId,
         tokenId: selectedTokenId,
+        routingMode: get().routingMode,
         useCheapModel,
       })
-      set({ costEstimate: est })
+      if (request === estimateRequest && get().activeThreadId === activeThreadId) set({ costEstimate: est })
     } catch {
       // 忽略静默预估错误
     } finally {
@@ -911,43 +1018,56 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   async resolveApproval(decision) {
     const req = get().pendingApproval
     if (!req) return
-    set({ pendingApproval: null })
-    await window.yituoWork.resolveApproval(req.threadId, req.request.toolCallId, decision)
+    set(s => ({ pendingApproval: null, awaitingApproval: s.awaitingApproval.filter(t => t !== req.threadId) }))
+    try {
+      await window.yituoWork.resolveApproval(req.threadId, req.request.toolCallId, decision)
+    } catch {
+      await get().refreshSnapshot(req.threadId)
+    }
   },
 
   async updateWorkingMemory(memory) {
     const activeId = get().activeThreadId
     if (!activeId) return
     const saved = await window.yituoWork.updateWorkingMemory(activeId, memory)
-    set((s) => (s.snapshot ? { snapshot: { ...s.snapshot, workingMemory: saved } } : {}))
+    set(s => (s.activeThreadId === activeId && s.snapshot ? { snapshot: { ...s.snapshot, workingMemory: saved } } : {}))
+    void get().refreshCostEstimate(false)
   },
 
   async addGlobalMemory(scope, content) {
     const trimmed = content.trim()
     if (!trimmed) return
-    const activeThread = get().threads.find((t) => t.id === get().activeThreadId)
-    const project = get().projects.find((p) => p.id === activeThread?.projectId)
     const items = await window.yituoWork.addGlobalMemory({
       scope,
-      projectPath: scope === 'project' ? project?.path : undefined,
+      threadId: get().activeThreadId ?? undefined,
       content: trimmed,
     })
     set({ globalMemories: items })
+    void get().refreshCostEstimate(false)
   },
 
   async updateGlobalMemory(id, content) {
     const items = await window.yituoWork.updateGlobalMemory(id, content)
     set({ globalMemories: items })
+    void get().refreshCostEstimate(false)
   },
 
   async approveGlobalMemory(id) {
     const items = await window.yituoWork.approveGlobalMemory(id)
     set({ globalMemories: items })
+    void get().refreshCostEstimate(false)
   },
 
   async deleteGlobalMemory(id) {
     const items = await window.yituoWork.deleteGlobalMemory(id)
     set({ globalMemories: items })
+    void get().refreshCostEstimate(false)
+  },
+
+  async restoreGlobalMemory(id) {
+    const items = await window.yituoWork.restoreGlobalMemory(id)
+    set({ globalMemories: items })
+    void get().refreshCostEstimate(false)
   },
 
   async updateSettings(partial) {
@@ -956,10 +1076,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const merged = { ...DEFAULT_SETTINGS, ...next }
     set({
       settings: merged,
+      ...(partial.globalMemoryMode && { recoveryNotice: undefined }),
       ...(partial.petId !== undefined && partial.petId !== prevPetId
         ? { petSignal: nextPetSignal('wave') }
         : {}),
     })
+    if (partial.globalMemoryMode) void get().refreshCostEstimate(false)
     if (
       partial.helperModelId !== undefined ||
       partial.preferredBrainModelId !== undefined ||
@@ -1022,14 +1144,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   dismissError() {
-    set({ errorBanner: null })
+    set(get().errorBanner ? { errorBanner: null } : { recoveryNotice: undefined })
   },
 
   handleWorkerEvent(env) {
-    if (env.threadId !== get().activeThreadId) return
     const evt = env.event
+    if (evt.type === 'agent_start') {
+      set(s => ({ runningThreads: [...new Set([...s.runningThreads, env.threadId])] }))
+    }
+    if (evt.type === 'agent_end') {
+      set(s => ({
+        runningThreads: s.runningThreads.filter(id => id !== env.threadId),
+        awaitingApproval: s.awaitingApproval.filter(id => id !== env.threadId),
+      }))
+    }
+    if (env.threadId !== get().activeThreadId) return
+    if (evt.type === 'memory_error') {
+      set({ errorBanner: evt.message })
+      return
+    }
 
     if (evt.type === 'agent_start') {
+      ++snapshotRequest
       set((s) => ({
         streamingText: '',
         streamingThinking: '',
@@ -1109,7 +1245,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           const rest = nextSnapshot.diffs.filter((d) => d.path !== env.diff!.path)
           nextSnapshot = { ...nextSnapshot, diffs: [env.diff, ...rest] }
         }
-        const shouldAutoOpenRight = Boolean(env.diff && !hadDiffs)
+        const shouldAutoOpenRight = Boolean(env.diff && !hadDiffs && !s.rightOpen && window.innerWidth >= 960)
         return {
           activeTools: nextTools,
           snapshot: nextSnapshot,
@@ -1128,7 +1264,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     if (evt.type === 'route_decision') {
       const { type: _t, ...payload } = evt
-      set({ lastRouteEvent: payload })
+      set({ lastRouteEvent: payload, ...(payload.phase === 'escalated' ? { streamingText: '', streamingThinking: '' } : {}) })
       return
     }
 
@@ -1161,28 +1297,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     if (evt.type === 'agent_end') {
-      const completedCleanly = evt.stopReason !== 'error' && evt.stopReason !== 'aborted'
+      const completedCleanly = evt.stopReason === 'stop' && !evt.receipt?.canContinue
       set((s) => ({
         streamingText: '',
         streamingThinking: '',
         activeTools: [],
-        snapshot: s.snapshot ? { ...s.snapshot, isRunning: false } : null,
+        pendingApproval: null,
+        snapshot: s.snapshot ? { ...s.snapshot, receipt: evt.receipt, isRunning: false } : null,
         ...(completedCleanly ? { petSignal: nextPetSignal('jump') } : {}),
       }))
-      // 刷新一次权威树状快照和成本预估
-      const activeId = get().activeThreadId
-      const prevHadDiffs = (get().snapshot?.diffs.length ?? 0) > 0
-      if (activeId) {
-        void window.yituoWork.selectThread(activeId).then((snapshot) => {
-          set({
-            snapshot,
-            ...(!prevHadDiffs && snapshot.diffs.length > 0
-              ? { rightOpen: true, rightTab: 'diff' as const }
-              : {}),
-          })
-          void get().refreshCostEstimate(false)
-        })
-      }
+      void get().refreshSnapshot(env.threadId).then(() => {
+        if (get().activeThreadId === env.threadId) void get().refreshCostEstimate(false)
+      })
     }
   },
 }))

@@ -7,17 +7,22 @@
  * - 所有状态变化通过不可变事件流推送回主进程。
  */
 
-import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   AgentEngine,
   compactSessionClientPiDetailed,
-  computeModelPoolTopology,
+  editTaskMemory,
+  estimateTextTokens,
+  previousAssistant,
+  projectCompletedHistory,
+  renderWorkingMemoryBlock,
   createEmptyWorkingMemory,
   estimateTurnCostLocal,
   GlobalMemoryStore,
   refineTurnCostWithCheapModel,
-  routeTurnSmart,
+  routeTurnLocal,
   SessionStore,
   TokenCircuitBreaker,
   type ActiveModelBinding,
@@ -25,23 +30,25 @@ import {
   type GlobalMemoryMode,
   type ModelDescriptor,
   type PricingCatalog,
-  type RouteDecision,
-  type RoutingMode,
+  type RoutingPool,
   type SkillEntry,
   type SkillInvocationRef,
-  type ThinkingLevel,
   type TokenPoolEntry,
   type ToolApprovalDecision,
   type ToolApprovalMode,
+  type ToolApprovalRequest,
   type WorkingMemory,
 } from '@yituo-work/core'
+import { recoverSessionIndex } from './session-index'
 import type { CompactThreadResult, FileDiffItem, ThreadSnapshot, ThreadSummary } from '../shared/types'
 
 interface RpcRequest {
   reqId: string
   op:
     | 'configure'
+    | 'recover-index'
     | 'load-thread'
+    | 'load-workbench'
     | 'send-prompt'
     | 'continue-thread'
     | 'abort-thread'
@@ -56,7 +63,8 @@ interface RpcRequest {
     | 'memory-update'
     | 'memory-approve'
     | 'memory-delete'
-    | 'debug-seed-long-thread'
+    | 'memory-restore'
+    | 'close-thread'
     | 'debug-crash'
   payload?: Record<string, unknown>
 }
@@ -73,7 +81,15 @@ const activeEngines = new Map<string, AgentEngine>()
 const activeCompactions = new Map<string, AbortController>()
 const tokenCircuitBreaker = new TokenCircuitBreaker()
 const threadDiffs = new Map<string, Map<string, FileDiffItem>>()
-const pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>()
+const pendingApprovals = new Map<string, {
+  request: ToolApprovalRequest
+  resolve: (decision: ToolApprovalDecision) => void
+}>()
+
+function requireIdle(threadId: string): void {
+  if (activeEngines.get(threadId)?.isRunning) throw new Error('请先停止当前任务')
+  if (activeCompactions.has(threadId)) throw new Error('会话正在压缩')
+}
 
 function post(msg: Record<string, unknown>): void {
   process.parentPort?.postMessage(msg)
@@ -112,9 +128,18 @@ function extractDiffsFromSession(session: SessionStore): Map<string, FileDiffIte
 function buildSnapshot(thread: ThreadSummary, session: SessionStore): ThreadSnapshot {
   const path = session.getPathToLeaf()
   const entries: ThreadSnapshot['entries'] = []
-  for (const e of path) {
+  let start = -1
+  let lastMessage: Extract<ThreadSnapshot['entries'][number], { type: 'message' }> | undefined
+  for (const [index, e] of path.entries()) {
     if (e.type === 'message') {
-      entries.push({ id: e.id, type: 'message', timestamp: e.timestamp, message: e.message })
+      if (e.message.role === 'user' && e.message.intent !== 'steer') {
+        if (lastMessage && start >= 0) {
+          lastMessage.receipt = session.getTurnReceipt(path.slice(start, index))
+        }
+        start = index
+      }
+      lastMessage = { id: e.id, type: 'message', timestamp: e.timestamp, message: e.message }
+      entries.push(lastMessage)
     } else if (e.type === 'model_change') {
       entries.push({
         id: e.id,
@@ -136,6 +161,7 @@ function buildSnapshot(thread: ThreadSummary, session: SessionStore): ThreadSnap
         summarizedCount: e.summarizedCount,
         summarySource: e.summarySource,
         summaryModel: e.summaryModel,
+        summaryTokens: e.summaryTokens,
         readFiles: e.readFiles,
         modifiedFiles: e.modifiedFiles,
         summary: e.summary,
@@ -150,7 +176,19 @@ function buildSnapshot(thread: ThreadSummary, session: SessionStore): ThreadSnap
   }
 
   const engine = activeEngines.get(thread.id)
+  const approval = pendingApprovals.get(thread.id)
+  const last = path.findLast(e => e.type === 'model_change' || (e.type === 'message' && e.message.role === 'assistant'))
+  if (last?.type === 'message' && last.message.role === 'assistant') {
+    const { model, vendor, tokenId, tokenLabel, thinkingLevel } = last.message
+    thread = { ...thread, lastModelId: model, lastVendor: vendor, lastTokenId: tokenId ?? thread.lastTokenId,
+      lastTokenLabel: tokenLabel, lastThinkingLevel: thinkingLevel ?? thread.lastThinkingLevel }
+  } else if (last?.type === 'model_change') {
+    thread = { ...thread, lastModelId: last.modelId, lastVendor: last.vendor,
+      lastTokenId: last.tokenId, lastTokenLabel: last.tokenLabel }
+  }
   return {
+    receipt: start >= 0 ? session.getTurnReceipt(path.slice(start)) : undefined,
+    approval: approval && { threadId: thread.id, request: approval.request },
     thread,
     entries,
     workingMemory: session.getLatestWorkingMemory() ?? createEmptyWorkingMemory(),
@@ -160,6 +198,8 @@ function buildSnapshot(thread: ThreadSummary, session: SessionStore): ThreadSnap
 }
 
 function openOrCreateSession(thread: ThreadSummary, cwd: string): SessionStore {
+  const active = activeEngines.get(thread.id)
+  if (active) return active.session
   if (existsSync(thread.sessionPath)) {
     return SessionStore.open(thread.sessionPath)
   }
@@ -172,10 +212,7 @@ function ensureEngine(
   binding: ActiveModelBinding,
 ): AgentEngine {
   const existing = activeEngines.get(thread.id)
-  if (existing) {
-    existing.setApprovalMode(runtimeConfig?.approvalMode ?? 'auto-all')
-    return existing
-  }
+  if (existing) return existing
   const session = openOrCreateSession(thread, cwd)
   const artifactDir = join(runtimeConfig?.userDataDir ?? cwd, 'artifacts', thread.id)
   const engine = new AgentEngine({
@@ -185,13 +222,28 @@ function ensureEngine(
     artifactDir,
     globalMemory: globalMemory ?? undefined,
     projectionStrategy: 'working-memory',
-    approvalMode: runtimeConfig?.approvalMode ?? 'auto-all',
-    requestApproval: async (req) => {
-      post({ type: 'approval-request', threadId: thread.id, request: req })
-      return new Promise<ToolApprovalDecision>((resolve) => {
-        pendingApprovals.set(`${thread.id}:${req.toolCallId}`, resolve)
-      })
+    approvalMode: runtimeConfig?.approvalMode ?? 'ask-write-and-bash',
+    onModelResult: (tokenId, { message, metrics }) => {
+      if (message.stopReason === 'aborted') return
+      if (message.stopReason !== 'error') {
+        tokenCircuitBreaker.recordSuccess(tokenId)
+      } else if ([401, 402, 403, 429].includes(metrics.httpStatus) || metrics.httpStatus >= 500) {
+        tokenCircuitBreaker.recordFailure(tokenId, metrics.httpStatus, message.errorMessage)
+      }
     },
+    requestApproval: (req, signal) => new Promise<ToolApprovalDecision>(resolve => {
+      if (signal.aborted) return resolve('deny')
+      const request = { ...req, toolCallId: randomUUID() }
+      const abort = () => finish('deny')
+      const finish = (decision: ToolApprovalDecision) => {
+        signal.removeEventListener('abort', abort)
+        pendingApprovals.delete(thread.id)
+        resolve(decision)
+      }
+      signal.addEventListener('abort', abort, { once: true })
+      pendingApprovals.set(thread.id, { request, resolve: finish })
+      post({ type: 'approval-request', threadId: thread.id, request })
+    }),
   })
 
   engine.subscribe((event) => {
@@ -245,180 +297,73 @@ process.parentPort?.on('message', async (rawEvt) => {
 
     switch (req.op) {
       case 'configure': {
-        runtimeConfig = {
+        const config: WorkerRuntimeConfig = {
           userDataDir: String(p.userDataDir),
-          approvalMode: (p.approvalMode as ToolApprovalMode) ?? 'auto-all',
-          globalMemoryMode: (p.globalMemoryMode as GlobalMemoryMode) ?? 'auto',
+          approvalMode: (p.approvalMode as ToolApprovalMode) ?? 'ask-write-and-bash',
+          globalMemoryMode: (p.globalMemoryMode as GlobalMemoryMode) ?? 'confirm',
         }
-        globalMemory = new GlobalMemoryStore(
-          join(runtimeConfig.userDataDir, 'global-memory.json'),
-          runtimeConfig.globalMemoryMode,
-        )
-        globalMemory.setMode(runtimeConfig.globalMemoryMode)
-        for (const engine of activeEngines.values()) {
-          engine.setApprovalMode(runtimeConfig.approvalMode)
-        }
-        ok({ globalMemories: globalMemory.list({ includePending: true }) })
+        globalMemory ??= new GlobalMemoryStore(join(config.userDataDir, 'global-memory.json'), config.globalMemoryMode)
+        if (!globalMemory.loadError) globalMemory.setMode(config.globalMemoryMode)
+        else if (runtimeConfig && config.globalMemoryMode !== runtimeConfig.globalMemoryMode) throw new Error(globalMemory.loadError)
+        runtimeConfig = config
+        for (const engine of activeEngines.values()) engine.setApprovalMode(config.approvalMode)
+        ok({ globalMemories: globalMemory.list({ includePending: true }), memoryError: globalMemory.loadError })
         return
       }
 
+      case 'recover-index': {
+        if (!runtimeConfig) throw new Error('工作区未初始化')
+        ok(recoverSessionIndex(runtimeConfig.userDataDir))
+        return
+      }
+
+      case 'close-thread': {
+        const id = String(p.threadId)
+        requireIdle(id)
+        activeEngines.delete(id)
+        threadDiffs.delete(id)
+        ok({ closed: true })
+        return
+      }
+
+      case 'load-workbench':
       case 'load-thread': {
         const thread = p.thread as ThreadSummary
         const cwd = String(p.cwd)
         const session = openOrCreateSession(thread, cwd)
         const snapshot = buildSnapshot(thread, session)
-        ok(snapshot)
+        ok(req.op === 'load-workbench' ? {
+          activeSnapshot: snapshot,
+          runningThreads: [...activeEngines].filter(([, engine]) => engine.isRunning).map(([id]) => id),
+          awaitingApproval: [...pendingApprovals.keys()],
+        } : snapshot)
         return
       }
 
-      case 'send-prompt': {
-        const thread = p.thread as ThreadSummary
-        const cwd = String(p.cwd)
-        const text = String(p.text ?? '')
-        const attachments = Array.isArray(p.attachments)
-          ? (p.attachments as AttachmentRef[])
-          : undefined
-        const skillEntries = Array.isArray(p.skillEntries)
-          ? (p.skillEntries as SkillEntry[])
-          : undefined
-        const invokedSkills = Array.isArray(p.invokedSkills)
-          ? (p.invokedSkills as SkillInvocationRef[])
-          : undefined
-        let binding = p.binding as ActiveModelBinding
-        let routeDecision: RouteDecision | undefined
-        let architectBinding: ActiveModelBinding | undefined
-        let escalationBinding: ActiveModelBinding | undefined
-
-        const routingPayload = p.routing as
-          | {
-              mode: RoutingMode
-              models: ModelDescriptor[]
-              tokensPool: TokenPoolEntry[]
-              catalog: PricingCatalog
-              preferredBrainModelId?: string
-              preferredBrainTokenId?: string
-              preferredHelperModelId?: string
-            }
-          | undefined
-
-        if (routingPayload && routingPayload.mode !== 'manual' && routingPayload.models.length > 0) {
-          const session = activeEngines.get(thread.id)?.session ?? openOrCreateSession(thread, cwd)
-          const history = session.buildProjectedMessages().messages
-          let lastAssistantModel: { vendor: string; modelId: string; tokenId?: string } | undefined
-          for (let i = history.length - 1; i >= 0; i--) {
-            const m = history[i]!
-            if (m.role === 'assistant') {
-              lastAssistantModel = { vendor: m.vendor, modelId: m.model, tokenId: m.tokenId }
-              break
-            }
-          }
-          const tokensById = new Map(routingPayload.tokensPool.map((t) => [t.id, t]))
-          const unhealthyTokenIds = tokenCircuitBreaker.getUnhealthyTokenIds()
-          const preTopo = computeModelPoolTopology(routingPayload.models, routingPayload.catalog, {
-            preferredBrainModelId: routingPayload.preferredBrainModelId,
-            preferredBrainTokenId: routingPayload.preferredBrainTokenId,
-            preferredHelperModelId: routingPayload.preferredHelperModelId,
-            unhealthyTokenIds,
-          })
-          const dispatcherToken = preTopo.dispatcher
-            ? tokensById.get(preTopo.dispatcher.tokenId)
-            : routingPayload.tokensPool[0]
-
-          routeDecision = await routeTurnSmart({
-            mode: routingPayload.mode,
-            models: routingPayload.models,
-            catalog: routingPayload.catalog,
-            history,
-            draftText: text,
-            attachments,
-            invokedSkills,
-            currentModel: binding.model,
-            currentThinking: binding.thinkingLevel,
-            lastAssistantModel,
-            preferredBrainModelId: routingPayload.preferredBrainModelId,
-            preferredBrainTokenId: routingPayload.preferredBrainTokenId,
-            preferredHelperModelId: routingPayload.preferredHelperModelId,
-            unhealthyTokenIds,
-            dispatcherToken,
-          })
-
-          const targetToken = tokensById.get(routeDecision.targetModel.tokenId) ?? binding.token
-          binding = {
-            model: routeDecision.targetModel,
-            token: targetToken,
-            thinkingLevel: routeDecision.targetThinking,
-          }
-
-          if (routeDecision.architectModel) {
-            const brainToken = tokensById.get(routeDecision.architectModel.tokenId)
-            if (brainToken) {
-              const brainBinding: ActiveModelBinding = {
-                model: routeDecision.architectModel,
-                token: brainToken,
-                thinkingLevel: 'high',
-              }
-              if (routeDecision.useArchitectHandoff) {
-                architectBinding = brainBinding
-              }
-              escalationBinding = brainBinding
-            }
-          }
-        }
-
-        const engine = ensureEngine(thread, cwd, binding)
-        if (
-          engine.activeBinding.model.id !== binding.model.id ||
-          engine.activeBinding.token.id !== binding.token.id ||
-          engine.activeBinding.thinkingLevel !== binding.thinkingLevel
-        ) {
-          await engine.switchModel(binding)
-        }
-        // 异步启动，立刻返回确认，过程全部经 agent-event 推流
-        void engine
-          .prompt(text, attachments, {
-            skillEntries,
-            invokedSkills,
-            routeDecision,
-            architectBinding,
-            escalationBinding,
-          })
-          .then((summary) => {
-            const lastMetric = summary.metrics[summary.metrics.length - 1]
-            if (summary.stopReason === 'error' && lastMetric && lastMetric.httpStatus >= 400) {
-              tokenCircuitBreaker.recordFailure(binding.token.id, lastMetric.httpStatus)
-            } else if (summary.stopReason !== 'error') {
-              tokenCircuitBreaker.recordSuccess(binding.token.id)
-            }
-          })
-          .catch((err) => {
-            post({
-              type: 'agent-event',
-              threadId: thread.id,
-              event: { type: 'error', message: err instanceof Error ? err.message : String(err) },
-            })
-          })
-        ok({ started: true })
-        return
-      }
-
+      case 'send-prompt':
       case 'continue-thread': {
         const thread = p.thread as ThreadSummary
         const cwd = String(p.cwd)
+        requireIdle(thread.id)
+        if (!existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Error('找不到项目目录，请检查路径')
         const binding = p.binding as ActiveModelBinding
-        const engine = ensureEngine(thread, cwd, binding)
-        if (
-          engine.activeBinding.model.id !== binding.model.id ||
-          engine.activeBinding.token.id !== binding.token.id
-        ) {
-          await engine.switchModel(binding)
-        }
-        void engine.continueRun().catch((err) => {
-          post({
-            type: 'agent-event',
-            threadId: thread.id,
-            event: { type: 'error', message: err instanceof Error ? err.message : String(err) },
-          })
-        })
+        const initial = (p.previousBinding as ActiveModelBinding | undefined) ?? binding
+        const engine = ensureEngine(thread, cwd, initial)
+        const pool = p.routing as RoutingPool | undefined
+        const routing = pool && { ...pool, unhealthyTokenIds: tokenCircuitBreaker.getUnhealthyTokenIds() }
+        const resuming = req.op === 'continue-thread'
+        if (resuming && !engine.session.getTurnReceipt()?.canContinue) throw new Error('没有未完成的任务')
+        if (!routing || routing.mode === 'manual' || resuming) await engine.switchModel(binding)
+        const skillEntries = p.skillEntries as SkillEntry[] | undefined
+        const run = resuming
+          ? engine.continueRun({ routing, skillEntries })
+          : engine.prompt(String(p.text ?? ''), p.attachments as AttachmentRef[] | undefined, {
+              routing, skillEntries, invokedSkills: p.invokedSkills as SkillInvocationRef[] | undefined,
+            })
+        void run.catch(err => post({
+          type: 'agent-event', threadId: thread.id,
+          event: { type: 'error', message: err instanceof Error ? err.message : String(err) },
+        }))
         ok({ started: true })
         return
       }
@@ -434,7 +379,12 @@ process.parentPort?.on('message', async (rawEvt) => {
         const thread = p.thread as ThreadSummary
         const cwd = String(p.cwd)
         const binding = p.binding as ActiveModelBinding
-        const engine = ensureEngine(thread, cwd, binding)
+        requireIdle(thread.id)
+        if (p.modeOnly) {
+          ok({ coldCacheEstimatedTokens: 0 })
+          return
+        }
+        const engine = ensureEngine(thread, cwd, (p.previousBinding as ActiveModelBinding | undefined) ?? binding)
         const res = await engine.switchModel(binding)
         ok(res)
         return
@@ -515,11 +465,11 @@ process.parentPort?.on('message', async (rawEvt) => {
         const draftAttachments = Array.isArray(p.draftAttachments)
           ? (p.draftAttachments as AttachmentRef[])
           : undefined
-        const extraSystemTokens =
+        let extraSystemTokens =
           typeof p.extraSystemTokens === 'number' && Number.isFinite(p.extraSystemTokens)
             ? Math.max(0, Math.round(p.extraSystemTokens))
             : 0
-        const targetModel = p.targetModel as ModelDescriptor
+        const currentModel = p.targetModel as ModelDescriptor
         const catalog = p.catalog as PricingCatalog
         const allModels = (p.allModels as ModelDescriptor[]) ?? []
         const useCheapModel = Boolean(p.useCheapModel)
@@ -527,15 +477,20 @@ process.parentPort?.on('message', async (rawEvt) => {
         const helperToken = p.helperToken as TokenPoolEntry | undefined
 
         const session = activeEngines.get(thread.id)?.session ?? openOrCreateSession(thread, cwd)
-        const history = session.buildProjectedMessages().messages
-        let lastAssistantModel: { vendor: string; modelId: string } | undefined
-        for (let i = history.length - 1; i >= 0; i--) {
-          const m = history[i]!
-          if (m.role === 'assistant') {
-            lastAssistantModel = { vendor: m.vendor, modelId: m.model }
-            break
-          }
-        }
+        const original = session.buildProjectedMessages().messages
+        const previous = previousAssistant(original)
+        const lastAssistantModel = previous && { vendor: previous.vendor, modelId: previous.model, tokenId: previous.tokenId }
+        const routing = p.routing as RoutingPool | undefined
+        const route = routing && routeTurnLocal({
+          ...routing, currentModel, currentThinking: 'medium', history: projectCompletedHistory(original, currentModel),
+          draftText, attachments: draftAttachments, invokedSkills: p.invokedSkills as SkillInvocationRef[],
+          lastAssistantModel, unhealthyTokenIds: tokenCircuitBreaker.getUnhealthyTokenIds(),
+        }).decision
+        const targetModel = route?.targetModel ?? currentModel
+        const history = projectCompletedHistory(original, targetModel, route?.useArchitectHandoff)
+        const memory = session.getLatestWorkingMemory()
+        if (memory?.goal) extraSystemTokens += estimateTextTokens(renderWorkingMemoryBlock(memory))
+        extraSystemTokens += estimateTextTokens(globalMemory?.renderForSystemPrompt(cwd, draftText) ?? '')
 
         if (useCheapModel && helperModel && helperToken) {
           const refined = await refineTurnCostWithCheapModel({
@@ -569,25 +524,26 @@ process.parentPort?.on('message', async (rawEvt) => {
       }
 
       case 'resolve-approval': {
-        const key = `${String(p.threadId)}:${String(p.toolCallId)}`
-        const resolver = pendingApprovals.get(key)
-        if (resolver) {
-          pendingApprovals.delete(key)
-          resolver(p.decision as ToolApprovalDecision)
-        }
+        const pending = pendingApprovals.get(String(p.threadId))
+        if (!pending || pending.request.toolCallId !== p.toolCallId) throw new Error('确认已失效')
+        const decision = p.decision
+        pending.resolve(decision === 'allow-once' || decision === 'allow-session' ? decision : 'deny')
         ok({ resolved: true })
         return
       }
 
       case 'update-working-memory': {
         const thread = p.thread as ThreadSummary
-        const cwd = String(p.cwd)
-        const memory = p.memory as WorkingMemory
-        const session = openOrCreateSession(thread, cwd)
-        const next: WorkingMemory = { ...memory, updatedAt: new Date().toISOString() }
-        session.appendWorkingMemory(next)
-        activeEngines.delete(thread.id)
-        ok(next)
+        requireIdle(thread.id)
+        const input = p.memory as Pick<WorkingMemory, 'goal' | 'nextStep'>
+        const engine = activeEngines.get(thread.id)
+        if (engine) ok(engine.updateTask(input))
+        else {
+          const session = openOrCreateSession(thread, String(p.cwd))
+          const next = editTaskMemory(session.getLatestWorkingMemory() ?? createEmptyWorkingMemory(), input)
+          session.appendWorkingMemory(next)
+          ok(next)
+        }
         return
       }
 
@@ -603,6 +559,7 @@ process.parentPort?.on('message', async (rawEvt) => {
           projectPath: typeof p.projectPath === 'string' ? p.projectPath : undefined,
           category: 'preference',
           content: String(p.content ?? ''),
+          sourceSessionId: typeof p.threadId === 'string' ? p.threadId : undefined,
           forceActive: true,
         })
         ok(globalMemory.list({ includePending: true }))
@@ -610,13 +567,13 @@ process.parentPort?.on('message', async (rawEvt) => {
       }
 
       case 'memory-update': {
-        globalMemory?.update(String(p.id), String(p.content ?? ''))
+        if (!globalMemory?.update(String(p.id), String(p.content ?? ''))) throw new Error('记忆已失效')
         ok(globalMemory?.list({ includePending: true }) ?? [])
         return
       }
 
       case 'memory-approve': {
-        globalMemory?.approve(String(p.id))
+        if (!globalMemory?.approve(String(p.id))) throw new Error('记忆已失效')
         ok(globalMemory?.list({ includePending: true }) ?? [])
         return
       }
@@ -627,76 +584,9 @@ process.parentPort?.on('message', async (rawEvt) => {
         return
       }
 
-      case 'debug-seed-long-thread': {
-        const thread = p.thread as ThreadSummary
-        const cwd = String(p.cwd)
-        const rounds = Math.max(10, Number(p.rounds ?? 52))
-        const session = SessionStore.create(thread.sessionPath, cwd, { id: thread.id, title: thread.title })
-        const vendors: Array<{ vendor: 'codex' | 'claude' | 'deepseek'; model: string; protocol: 'openai-responses' | 'anthropic-messages' | 'deepseek-chat'; tokenLabel: string }> = [
-          { vendor: 'codex', model: 'gpt-5.4', protocol: 'openai-responses', tokenLabel: '默认令牌' },
-          { vendor: 'claude', model: 'claude-sonnet-4-6', protocol: 'anthropic-messages', tokenLabel: 'Claude 专组' },
-          { vendor: 'deepseek', model: 'deepseek-v4.1', protocol: 'deepseek-chat', tokenLabel: 'DeepSeek 专组' },
-        ]
-        for (let i = 1; i <= rounds; i++) {
-          const v = vendors[(i - 1) % vendors.length]!
-          if (i > 1 && i % 15 === 1) {
-            session.appendModelChange(v.vendor, v.model, 'primary', v.tokenLabel)
-          }
-          session.appendMessage({
-            role: 'user',
-            content: `第 ${i} 轮排查：请检查模块 src/mod-${i}.ts 的边界条件并确认单测。`,
-            timestamp: Date.now() - (rounds - i) * 5000,
-          })
-          session.appendMessage({
-            role: 'assistant',
-            vendor: v.vendor,
-            protocol: v.protocol,
-            model: v.model,
-            tokenId: 'primary',
-            tokenLabel: v.tokenLabel,
-            thinkingLevel: 'high' as ThinkingLevel,
-            content: [
-              { type: 'thinking', thinking: `检查第 ${i} 轮变更依赖关系与状态一致性。` },
-              { type: 'text', text: `已完成第 ${i} 轮核查，模块 \`src/mod-${i}.ts\` 无回归风险。` },
-            ],
-            usage: { inputTokens: 420 + i * 20, outputTokens: 90, cacheReadTokens: 280, cacheWriteTokens: 0, totalTokens: 790 + i * 20 },
-            stopReason: 'stop',
-            timestamp: Date.now() - (rounds - i) * 5000 + 800,
-          })
-        }
-        // 附带一条 300 行真实大 Diff 夹具供右栏展开与滚动性能验证
-        const bigPatchLines = ['--- a/src/large-service.ts', '+++ b/src/large-service.ts', '@@ -1,180 +1,220 @@']
-        for (let l = 1; l <= 180; l++) {
-          if (l % 6 === 0) {
-            bigPatchLines.push(`-  const legacyStep_${l} = oldCompute(${l})`)
-            bigPatchLines.push(`+  const unifiedStep_${l} = nextCompute(${l}, { cache: true })`)
-          } else {
-            bigPatchLines.push(`   const stableLine_${l} = ${l}`)
-          }
-        }
-        session.appendMessage({
-          role: 'toolResult',
-          toolCallId: 'tc_big_diff',
-          toolName: 'edit',
-          content: [{ type: 'text', text: '已修改 src/large-service.ts（30 处替换）' }],
-          isError: false,
-          details: {
-            path: 'src/large-service.ts',
-            patch: bigPatchLines.join('\n'),
-            firstChangedLine: 6,
-          },
-          timestamp: Date.now(),
-        })
-        session.appendWorkingMemory({
-          goal: `完成 ${rounds} 轮跨三厂商重构与大 Diff 审阅`,
-          decisions: ['统一客户端压缩与工作记忆锚点', '使用 deepseek-v4.1-flash 承接单次成本精估'],
-          modifiedFiles: ['src/large-service.ts'],
-          openQuestions: [],
-          updatedAt: new Date().toISOString(),
-        })
-        threadDiffs.delete(thread.id)
-        activeEngines.delete(thread.id)
-        ok(buildSnapshot(thread, session))
+      case 'memory-restore': {
+        if (!globalMemory?.restore(String(p.id))) throw new Error('已过撤销时间或内容重复')
+        ok(globalMemory.list({ includePending: true }))
         return
       }
 

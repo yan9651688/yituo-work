@@ -485,6 +485,7 @@ textarea::placeholder {
   }
 }
 
+.yw-fade-in,
 .yw-lightbox-enter {
   animation: yw-fade-in var(--dur-med) var(--ease-apple) both;
 }
@@ -985,3 +986,110 @@ textarea::placeholder {
     animation: none !important;
   }
 }
+
+.yw-task[data-empty="true"] {
+  justify-content: center;
+}
+.yw-task[data-empty="true"] .yw-composer {
+  padding-bottom: clamp(30px, 9vh, 100px);
+}
+.yw-composer {
+  container-type: inline-size;
+}
+.yw-menu,
+.yw-estimate {
+  max-height: var(--menu-height, 44vh);
+}
+.yw-menu {
+  display: flex;
+  flex-direction: column;
+}
+.yw-menu > :not(.overflow-y-auto) {
+  flex-shrink: 0;
+}
+.yw-estimate {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.yw-start, .yw-starters {
+  animation: yw-fade-up var(--dur-med) var(--ease-apple) both;
+}
+.yw-composer-bar > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.yw-composer-bar > div:last-child {
+  max-width: 100%;
+}
+@container (max-width: 530px) {
+  .yw-composer-bar {
+    gap: 4px;
+  }
+  .yw-composer-bar > div:first-child:has(+ div [data-testid="btn-cost-estimate"]) {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 400px) {
+  .yw-composer-shell { padding-inline: 10px; }
+  .yw-starters { column-gap: 0; }
+  .yw-starters button { padding-inline: 8px; }
+  .yw-composer-bar > div:first-child:has([data-testid="btn-thinking-trigger"]) {
+    flex-wrap: wrap;
+  }
+}
+.yw-screen {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgba(0, 0, 0, 0.18);
+  border: none;
+}
+@media (max-width: 959px) {
+  [data-testid="right-panel"] {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 40;
+    --right-w: min(360px, calc(100vw - 56px));
+    box-shadow: var(--shadow-popover);
+  }
+  .yw-screen-right { display: block; }
+}
+@media (max-width: 759px) {
+  [data-testid="sidebar"] {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    --sidebar-w: min(280px, calc(100vw - 64px));
+    box-shadow: var(--shadow-popover);
+  }
+  .yw-screen-left { display: block; }
+  main > header { padding-left: 80px !important; }
+  main > header button > span { display: none !important; }
+  main > header button { padding-inline: 6px; }
+  [data-testid="compact-notice"], [data-testid="worker-notice"] {
+    max-width: 24vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 470px) {
+  [data-testid="right-panel"] { --right-w: calc(100vw - 32px); }
+  [data-testid="right-panel"] > .drag-region { padding-top: 24px; height: 66px !important; }
+  [data-testid="settings-modal"] > div > div:first-child { padding-inline: 12px; }
+  [data-testid="settings-modal"] h2 { display: none; }
+  [data-testid="settings-modal"] .yw-segmented-btn { padding-inline: 7px; }
+  [data-testid="settings-modal"] select { max-width: 55%; }
+  [data-testid="approval-card"] > div:last-child > button { padding-inline: 8px; }
+}
+@media (max-height: 640px) {
+  .yw-start { margin-bottom: 14px; }
+  .yw-start svg { display: none; }
+  .yw-task[data-empty="true"] .yw-composer { padding-bottom: 12px; }
+  .yw-composer textarea { max-height: 110px !important; }
+}
+
+.yw-start[data-covered="true"] { visibility: hidden; }
+.yw-starters button { color: var(--text-secondary); }
+.yw-composer textarea::placeholder { color: var(--text-muted); }

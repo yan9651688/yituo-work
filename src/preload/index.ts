@@ -25,6 +25,8 @@ const api: WorkDesktopApi = {
   addProject: (dirPath) => invoke('projects:add', dirPath),
   createThread: (projectId, title) => invoke('threads:create', projectId, title),
   selectThread: (threadId) => invoke('threads:select', threadId),
+  getThread: (threadId) => invoke('threads:get', threadId),
+  setThreadArchived: (id, archived) => invoke('threads:archive', id, archived),
   deleteThread: (threadId) => invoke('threads:delete', threadId),
 
   sendPrompt: (input) => invoke('agent:send', input),
@@ -43,6 +45,7 @@ const api: WorkDesktopApi = {
   updateGlobalMemory: (id, content) => invoke('memory:update-global', id, content),
   approveGlobalMemory: (id) => invoke('memory:approve-global', id),
   deleteGlobalMemory: (id) => invoke('memory:delete-global', id),
+  restoreGlobalMemory: (id) => invoke('memory:restore-global', id),
   updateSettings: (partial) => invoke('settings:update', partial),
 
   listPets: () => invoke('pets:list'),
@@ -56,7 +59,6 @@ const api: WorkDesktopApi = {
   getPathForFile: (file) => webUtils.getPathForFile(file),
 
   debugCrashWorker: () => invoke('debug:crash-worker'),
-  debugSeedLongThread: (threadId, rounds) => invoke('debug:seed-long-thread', threadId, rounds),
 
   onAuthChanged: (listener) => subscribe('auth:changed', listener),
   onWorkerEvent: (listener) => subscribe('worker:event', listener),

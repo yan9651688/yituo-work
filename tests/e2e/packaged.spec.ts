@@ -1,5 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { runInBackground } from './background'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -23,6 +24,7 @@ test('打包版 macOS .app 在隔离目录零启动、utilityProcess 正常且�
     })
 
     const page = await app.firstWindow()
+    await runInBackground(app)
     page.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(msg.text())
     })

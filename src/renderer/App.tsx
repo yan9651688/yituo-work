@@ -33,6 +33,7 @@ export function App() {
   const rightTab = useWorkbenchStore((s) => s.rightTab)
   const workerNotice = useWorkbenchStore((s) => s.workerNotice)
   const errorBanner = useWorkbenchStore((s) => s.errorBanner)
+  const recoveryNotice = useWorkbenchStore((s) => s.recoveryNotice)
 
   const init = useWorkbenchStore((s) => s.init)
   const toggleSidebarOpen = useWorkbenchStore((s) => s.toggleSidebarOpen)
@@ -58,6 +59,30 @@ export function App() {
     return () => media.removeEventListener('change', apply)
   }, [settings.theme])
 
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 759px)')
+    const medium = window.matchMedia('(max-width: 959px)')
+    const resize = () => {
+      if (narrow.matches) useWorkbenchStore.setState({ sidebarOpen: false })
+      if (medium.matches) useWorkbenchStore.setState({ rightOpen: false })
+    }
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const s = useWorkbenchStore.getState()
+      if (s.settingsOpen) return
+      if (medium.matches && s.rightOpen) toggleRightOpen()
+      else if (narrow.matches && s.sidebarOpen) toggleSidebarOpen()
+    }
+    narrow.addEventListener('change', resize)
+    medium.addEventListener('change', resize)
+    window.addEventListener('keydown', keydown)
+    return () => {
+      narrow.removeEventListener('change', resize)
+      medium.removeEventListener('change', resize)
+      window.removeEventListener('keydown', keydown)
+    }
+  }, [toggleRightOpen, toggleSidebarOpen])
+
   if (!ready) {
     return (
       <div className="flex h-full w-full items-center justify-center" style={{ background: 'var(--bg-app)' }}>
@@ -74,10 +99,12 @@ export function App() {
 
   const diffCount = snapshot?.diffs.length ?? 0
   const isRunning = Boolean(snapshot?.isRunning)
+  const empty = !snapshot?.entries.length && !isRunning
   const isCompacting = Boolean(compactionState.active && compactionState.threadId === activeThreadId)
 
   return (
     <div className="flex h-full w-full overflow-hidden" style={{ background: 'var(--bg-app)' }}>
+      {sidebarOpen && <button className="yw-screen yw-screen-left" type="button" aria-label="收起侧栏" onClick={toggleSidebarOpen} />}
       {sidebarOpen && <Sidebar />}
 
       {/* 中栏：极简顶栏 + 时间线 + 底部悬浮 Composer */}
@@ -147,9 +174,10 @@ export function App() {
               </span>
             )}
 
-            <button
+            {!!snapshot && snapshot.entries.length > 2 && <button
               type="button"
               data-testid="btn-compact"
+              aria-label="压缩"
               data-compacting={isCompacting ? 'true' : 'false'}
               data-active={isCompacting ? 'true' : 'false'}
               disabled={isCompacting || isRunning}
@@ -159,7 +187,7 @@ export function App() {
             >
               <IconCompress size={13.5} className={isCompacting ? 'yw-compress-active' : undefined} />
               <span>{isCompacting ? '压缩中' : '压缩'}</span>
-            </button>
+            </button>}
 
             <button
               type="button"
@@ -168,18 +196,20 @@ export function App() {
               onClick={() => toggleRightTab('memory')}
               className="yw-transition yw-ghost inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-normal"
               title="记忆面板"
+              aria-label="记忆"
             >
               <IconMemory size={13.5} />
               <span>记忆</span>
             </button>
 
-            <button
+            {diffCount > 0 && <button
               type="button"
               data-testid="btn-toggle-right"
               data-active={rightOpen && rightTab === 'diff' ? 'true' : 'false'}
-              onClick={toggleRightOpen}
+              onClick={() => toggleRightTab('diff')}
               className="yw-transition yw-ghost inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-normal"
               title="切换审阅面板"
+              aria-label="审阅"
             >
               <IconSidebarRight size={14.5} />
               <span>审阅</span>
@@ -194,20 +224,22 @@ export function App() {
                   {diffCount}
                 </span>
               )}
-            </button>
+            </button>}
           </div>
         </header>
 
-        {errorBanner && (
+        {(errorBanner || recoveryNotice) && (
           <div
             className="flex items-center justify-between gap-3 px-4 py-2 text-[12px]"
-            style={{ background: 'var(--status-err-bg)', color: 'var(--status-err-fg)' }}
+            style={errorBanner
+              ? { background: 'var(--status-err-bg)', color: 'var(--status-err-fg)' }
+              : { background: 'var(--status-warn-bg)', color: 'var(--status-warn-fg)' }}
           >
-            <span className="min-w-0 truncate">{errorBanner}</span>
+            <span role="alert" className="min-w-0 [overflow-wrap:anywhere]">{errorBanner || recoveryNotice}</span>
             <button
               type="button"
               onClick={dismissError}
-              aria-label="关闭错误提示"
+              aria-label={errorBanner ? '关闭错误提示' : '关闭恢复提示'}
               className="yw-transition inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-transparent opacity-80 hover:opacity-100"
               style={{ border: 'none', color: 'inherit' }}
             >
@@ -216,17 +248,20 @@ export function App() {
           </div>
         )}
 
-        <div
-          data-pet-dock={settings.petEnabled && pets.length > 0 ? settings.petSize : 'off'}
-          className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-        >
-          <Timeline />
-          <DeskPet />
-        </div>
-        <Composer />
+        <section key={activeThreadId} className="yw-task relative flex min-h-0 flex-1 flex-col" data-empty={empty}>
+          <div
+            data-pet-dock={settings.petEnabled && pets.length > 0 ? settings.petSize : 'off'}
+            className={empty ? 'absolute inset-0' : 'relative flex min-h-0 flex-1 flex-col overflow-hidden'}
+          >
+            <Timeline />
+            <DeskPet />
+          </div>
+          <Composer empty={empty} />
+        </section>
       </main>
 
-      {rightOpen && <RightPanel />}
+      {rightOpen && <button className="yw-screen yw-screen-right" type="button" aria-label="收起面板" onClick={toggleRightOpen} />}
+      {rightOpen && <RightPanel key={activeThreadId} />}
 
       <SettingsModal />
     </div>

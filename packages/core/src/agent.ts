@@ -14,7 +14,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isContextOverflow as piIsContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage as PiAssistantMessage } from '@earendil-works/pi-ai'
 import { compactSessionClientPi } from './compaction'
-import { generateArchitectPlan } from './router'
+import { computeModelPoolTopology, generateArchitectPlan, routeTurnSmart, type ModelResultHandler, type RoutingPool } from './router'
+import { historyBrief, previousAssistant, projectCompletedHistory, projectRepeatedReads, requestsReadOnly } from './context'
 import { renderInvokedSkillsContext, toSkillInvocationRef } from './skills'
 import {
   createEmptyWorkingMemory,
@@ -22,9 +23,10 @@ import {
   renderWorkingMemoryBlock,
   updateWorkingMemoryFromTurn,
 } from './memory'
-import { streamModel, type StreamModelMetrics, type StreamModelOutput } from './providers'
+import { editTaskMemory } from './memory-text'
+import { EMPTY_MODEL_RESPONSE, streamModel, type StreamModelMetrics, type StreamModelOutput } from './providers'
 import { SessionStore } from './session'
-import { createCoreTools, evaluateToolApproval } from './tools'
+import { createCoreTools, evaluateToolApproval, parseEditItems } from './tools'
 import { mapWireProtocolToPiApi } from './transform'
 import {
   emptyUsage,
@@ -32,6 +34,10 @@ import {
   type ActiveModelBinding,
   type AgentEvent,
   type AttachmentRef,
+  type Delegation,
+  type ModelDescriptor,
+  type RouteEventPayload,
+  type ThinkingLevel,
   type CanonicalMessage,
   type ProjectionStrategy,
   type RouteDecision,
@@ -62,7 +68,7 @@ export interface AgentEngineOptions {
   globalMemory?: GlobalMemoryStore
   projectionStrategy?: ProjectionStrategy
   approvalMode?: ToolApprovalMode
-  requestApproval?: (req: ToolApprovalRequest) => Promise<ToolApprovalDecision>
+  requestApproval?: (req: ToolApprovalRequest, signal: AbortSignal) => Promise<ToolApprovalDecision>
   /** 触发自动客户端压缩的上下文占用比例（默认 0.85） */
   autoCompactRatio?: number
   /** 可选：用于自动压缩/溢出自愈的便宜摘要模型绑定 */
@@ -78,6 +84,7 @@ export interface AgentEngineOptions {
   /** 测试可注入的可中断 sleep 实现 */
   sleepImpl?: (ms: number, signal: AbortSignal) => Promise<boolean>
   fetchImpl?: typeof fetch
+  onModelResult?: ModelResultHandler
 }
 
 export interface PromptRunSummary {
@@ -87,6 +94,8 @@ export interface PromptRunSummary {
   metrics: StreamModelMetrics[]
   workingMemory: WorkingMemory
 }
+
+const READ_ONLY_PROMPT = '你是易拓·Work 的本地助手。优先用现有资料，按需读取。严格按用户要求的格式回答。'
 
 const DEFAULT_SYSTEM_PROMPT = `你是易拓·Work 的本地编码助手。请严格遵循：
 1. 动手修改前先用 read / bash 核实真实文件内容与单测现状，不做无依据猜测。
@@ -259,6 +268,11 @@ function assembleUserMessageForModel(msg: UserMessage, supportsVision: boolean):
   }
 }
 
+function verificationPrompt(check: 'change' | 'test' | undefined): string | undefined {
+  if (check === 'test') return '缺少通过的测试结果，请验证'
+  if (check === 'change') return '未发现文件改动，请验证'
+}
+
 function defaultAbortableSleep(ms: number, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted) return Promise.resolve(false)
   return new Promise<boolean>((resolve) => {
@@ -321,7 +335,7 @@ export function isRetryableStreamFailure(output: StreamModelOutput, contextWindo
     return false
   }
   // HTTP 200 后流中途断开/网关过载等异常
-  return TRANSIENT_STREAM_ERROR_RE.test(errText)
+  return errText === EMPTY_MODEL_RESPONSE || TRANSIENT_STREAM_ERROR_RE.test(errText)
 }
 
 export class AgentEngine {
@@ -329,13 +343,13 @@ export class AgentEngine {
   private binding: ActiveModelBinding
   private readonly cwd: string
   private readonly artifactDir: string
-  private readonly baseSystemPrompt: string
+  private readonly baseSystemPrompt?: string
   private readonly tools: ToolDefinition[]
   private readonly toolsByName: Map<string, ToolDefinition>
   private readonly globalMemory?: GlobalMemoryStore
   private projectionStrategy: ProjectionStrategy
   private approvalMode: ToolApprovalMode
-  private readonly requestApproval?: (req: ToolApprovalRequest) => Promise<ToolApprovalDecision>
+  private readonly requestApproval?: (req: ToolApprovalRequest, signal: AbortSignal) => Promise<ToolApprovalDecision>
   private readonly sessionApprovedTools = new Set<string>()
   private readonly autoCompactRatio: number
   private readonly summarizerBinding?: ActiveModelBinding
@@ -349,9 +363,15 @@ export class AgentEngine {
   private workingMemory: WorkingMemory
   private pendingHandoffBrief: string | null = null
   private activeTurnSkillEntries: SkillEntry[] = []
-  private activeArchitectPlan: string | null = null
+  private delegation?: Delegation
+  private userReadOnly = false
+  private route?: RouteEventPayload
+  private reviewReason?: string
+  private workerTurns = 0
+  private currentText = ''
+  private turnMemory = ''
+  private readonly onModelResult?: AgentEngineOptions['onModelResult']
   private escalationBinding: ActiveModelBinding | null = null
-  private escalatedThisRun = false
   private consecutiveToolErrorTurns = 0
   private listeners = new Set<AgentEventListener>()
   private abortController?: AbortController
@@ -364,8 +384,11 @@ export class AgentEngine {
     this.binding = options.binding
     this.cwd = options.cwd
     this.artifactDir = options.artifactDir
-    this.baseSystemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT
-    this.tools = options.tools ?? createCoreTools()
+    this.baseSystemPrompt = options.systemPrompt
+    this.tools = options.tools ?? createCoreTools({
+      readHistory: this.session.getPathToLeaf().flatMap(entry =>
+        entry.type === 'message' && entry.message.role === 'toolResult' && entry.message.toolName === 'read' ? [entry.message] : []),
+    })
     this.toolsByName = new Map(this.tools.map((t) => [t.name, t]))
     this.globalMemory = options.globalMemory
     this.projectionStrategy = options.projectionStrategy ?? 'working-memory'
@@ -379,6 +402,7 @@ export class AgentEngine {
     this.maxRetryDelayMs = Math.max(100, options.maxRetryDelayMs ?? 60_000)
     this.sleepImpl = options.sleepImpl ?? defaultAbortableSleep
     this.fetchImpl = options.fetchImpl
+    this.onModelResult = options.onModelResult
     this.workingMemory = options.session.getLatestWorkingMemory() ?? createEmptyWorkingMemory()
   }
 
@@ -407,6 +431,7 @@ export class AgentEngine {
   }
 
   setApprovalMode(mode: ToolApprovalMode): void {
+    if (mode !== this.approvalMode) this.sessionApprovedTools.clear()
     this.approvalMode = mode
   }
 
@@ -461,16 +486,31 @@ export class AgentEngine {
     coldCacheEstimatedTokens: number
     handoffGenerated: boolean
   }> {
+    if (this.running) throw new Error('请先停止当前任务再换模型')
+    return this.activateModel(next, options)
+  }
+
+  private async activateModel(next: ActiveModelBinding, options?: { generateHandoffWith?: ActiveModelBinding }) {
     const prev = this.binding
-    const isVendorChanged = prev.model.vendor !== next.model.vendor || prev.model.id !== next.model.id
+    const isVendorChanged = prev.model.vendor !== next.model.vendor || prev.model.id !== next.model.id ||
+      prev.token.id !== next.token.id
+    if (!isVendorChanged) {
+      if (prev.thinkingLevel !== next.thinkingLevel) this.session.appendThinkingLevelChange(next.thinkingLevel)
+      this.binding = next
+      return { coldCacheEstimatedTokens: 0, handoffGenerated: false }
+    }
     const projected = this.session.buildProjectedMessages().messages
     const coldCacheEstimatedTokens = isVendorChanged ? estimateMessagesTokens(projected) : 0
 
+    this.sessionApprovedTools.clear()
+    if (projected.some(m => m.role === 'assistant')) {
+      this.session.appendModelChange(next.model.vendor, next.model.id, next.token.id, next.token.label)
+    }
     this.binding = next
-    this.session.appendModelChange(next.model.vendor, next.model.id, next.token.id, next.token.label)
 
     let handoffGenerated = false
-    if (isVendorChanged && this.projectionStrategy === 'handoff-brief' && projected.length > 0) {
+    this.pendingHandoffBrief = null
+    if (this.projectionStrategy === 'handoff-brief' && projected.some(m => m.role === 'assistant')) {
       this.pendingHandoffBrief = await this.generateHandoffBrief(
         projected,
         options?.generateHandoffWith ?? next,
@@ -495,32 +535,7 @@ export class AgentEngine {
     history: readonly CanonicalMessage[],
     binding: ActiveModelBinding,
   ): Promise<string> {
-    const recentPreview = history
-      .slice(-10)
-      .map((m) => {
-        if (m.role === 'user') {
-          const baseText = typeof m.content === 'string' ? m.content : '[multimodal]'
-          const attNote = m.attachments?.length ? ` [附件: ${m.attachments.map((a) => a.name).join(', ')}]` : ''
-          return `USER: ${baseText}${attNote}`
-        }
-        if (m.role === 'assistant') {
-          const text = m.content
-            .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-            .map((b) => b.text)
-            .join(' ')
-          const tools = m.content
-            .filter((b): b is ToolCallBlock => b.type === 'toolCall')
-            .map((b) => `${b.name}(${JSON.stringify(b.arguments).slice(0, 100)})`)
-          return `ASSISTANT(${m.model}): ${text.slice(0, 260)} ${tools.length ? `TOOLS:[${tools.join(', ')}]` : ''}`
-        }
-        if (m.role === 'toolResult') {
-          const t = m.content.map((b) => (b.type === 'text' ? b.text : '')).join(' ')
-          return `TOOL(${m.toolName}, err=${m.isError}): ${t.slice(0, 200)}`
-        }
-        return ''
-      })
-      .filter(Boolean)
-      .join('\n')
+    const recentPreview = historyBrief(history)
 
     const out = await streamModel({
       binding,
@@ -534,32 +549,59 @@ export class AgentEngine {
       ],
       tools: [],
       enablePromptCache: false,
+      signal: this.abortController?.signal,
+      maxOutputTokens: 192,
       fetchImpl: this.fetchImpl,
     })
 
+    this.onModelResult?.(binding.token.id, out)
     const brief = out.message.content
       .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
       .map((b) => b.text)
       .join('')
       .trim()
 
-    if (out.message.stopReason !== 'error' && brief) {
-      this.session.appendUsage('handoff_brief', binding.model.vendor, binding.model.id, binding.token.label, out.message.usage)
+    this.session.appendUsage('handoff_brief', binding.model.vendor, binding.model.id, binding.token.label, out.message.usage)
+    if (out.message.stopReason === 'stop' && brief) {
       return brief
     }
     return renderWorkingMemoryBlock(this.workingMemory)
+  }
+
+  updateTask(input: Pick<WorkingMemory, 'goal' | 'nextStep'>): WorkingMemory {
+    if (this.running) throw new Error('任务完成后可编辑目标')
+    const next = editTaskMemory(this.workingMemory, input)
+    this.session.appendWorkingMemory(next)
+    this.workingMemory = next
+    return next
+  }
+
+  private get readOnly(): boolean {
+    return this.userReadOnly || this.delegation?.access === 'read'
+  }
+
+  private beginContext(text: string): void {
+    this.currentText = text
+    const { goal, nextStep, decisions, modifiedFiles, openQuestions } = this.workingMemory
+    this.turnMemory = (!goal || text.trim() === goal) && !nextStep && !decisions.length && !modifiedFiles.length && !openQuestions.length
+      ? '' : renderWorkingMemoryBlock({
+          ...this.workingMemory, decisions: decisions.slice(-6), modifiedFiles: modifiedFiles.slice(-12),
+          openQuestions: openQuestions.slice(-3),
+        })
   }
 
   private recordUserMessage(
     userText: string,
     attachments?: AttachmentRef[],
     invokedSkills?: SkillInvocationRef[],
+    intent?: 'steer',
   ): CanonicalMessage {
     const normalizedAttachments = attachments && attachments.length > 0 ? [...attachments] : undefined
     const normalizedSkills = invokedSkills && invokedSkills.length > 0 ? [...invokedSkills] : undefined
     const userMessage: UserMessage = {
       role: 'user',
       content: userText,
+      ...(intent && { intent }),
       ...(normalizedAttachments ? { attachments: normalizedAttachments } : {}),
       ...(normalizedSkills ? { invokedSkills: normalizedSkills } : {}),
       timestamp: Date.now(),
@@ -575,160 +617,237 @@ export class AgentEngine {
     this.session.appendWorkingMemory(this.workingMemory)
     this.emit({ type: 'working_memory_updated', memory: this.workingMemory })
 
-    if (this.globalMemory) {
-      this.globalMemory.extractFromMessages([userMessage], this.cwd, this.session.header.id)
+    this.userReadOnly ||= requestsReadOnly(userText)
+    this.beginContext(memoryText)
+    try {
+      this.globalMemory?.extractFromMessages([userMessage], this.cwd, this.session.header.id)
+    } catch {
+      this.emit({ type: 'memory_error', message: '记忆未保存，请检查本地文件' })
     }
     return userMessage
   }
 
-  /** 发送新用户指令并执行完整代理循环，直到模型不再调用工具（且无排队追问）或被中止 */
+  private publishRoute(
+    phase: RouteEventPayload['phase'], binding: ActiveModelBinding, tier: RouteEventPayload['tier'],
+    decision: Pick<RouteEventPayload, 'mode' | 'strategy' | 'reason'>, architect?: ActiveModelBinding,
+  ): void {
+    this.route = {
+      phase, tier, mode: decision.mode, strategy: decision.strategy, reason: decision.reason,
+      modelId: binding.model.id, tokenId: binding.token.id, tokenLabel: binding.token.label,
+      thinkingLevel: binding.thinkingLevel, architectModelId: architect?.model.id,
+      architectTokenId: architect?.token.id, planPreview: this.delegation?.plan.slice(0, 220),
+    }
+    this.session.appendRoute(this.route, this.delegation)
+    this.emit({ type: 'route_decision', ...this.route })
+  }
+
+  private async dispatch(
+    decision: RouteDecision, pool: RoutingPool,
+    history: CanonicalMessage[], signal: AbortSignal,
+  ): Promise<void> {
+    const bindingFor = (model: ModelDescriptor, level: ThinkingLevel): ActiveModelBinding => {
+      const token = pool.tokensPool.find(t => t.id === model.tokenId)
+      if (!token) throw new Error('模型连接已失效，请重新选择')
+      return { model, token, thinkingLevel: model.supportsReasoning ? level : 'off' }
+    }
+    if (decision.dispatcherUsage) {
+      const { model, usage } = decision.dispatcherUsage
+      this.session.appendUsage('dispatcher', model.vendor, model.id, model.tokenLabel, usage)
+    }
+    if (signal.aborted) return
+    let executor = bindingFor(decision.targetModel, decision.targetThinking)
+    const main = decision.architectModel && bindingFor(decision.architectModel, 'high')
+    if (decision.mode === 'manual') {
+      await this.activateModel(executor)
+      return
+    }
+    this.escalationBinding = main ?? null
+    if (!decision.useArchitectHandoff || !main) {
+      await this.activateModel(executor)
+      this.publishRoute('dispatched', executor, decision.tier, decision, main)
+      return
+    }
+    this.publishRoute('architect_planning', { ...main, thinkingLevel: 'off' }, 'brain', decision, main)
+    if (signal.aborted) return
+    const fast = computeModelPoolTopology(pool.models, pool.catalog, pool).dispatcher ?? executor.model
+    const fastIsMain = fast.id === main.model.id
+    const result = await generateArchitectPlan({
+      candidates: { worker: executor.model, fast: fastIsMain ? undefined : fast },
+      readOnly: this.userReadOnly,
+      onModelResult: this.onModelResult,
+      architectBinding: main, userText: this.currentText, workingMemoryBlock: this.turnMemory,
+      recentContextPreview: historyBrief(history), cwd: this.cwd, signal, fetchImpl: this.fetchImpl,
+    })
+    if (result) {
+      this.session.appendUsage('architect_plan', main.model.vendor, main.model.id, main.token.label, result.usage)
+    }
+    if (signal.aborted) return
+    const assignment = result?.assignment
+    if (assignment && assignment.executor !== 'main' && (!this.userReadOnly || assignment.access === 'read')) {
+      if (assignment.executor === 'fast') {
+        executor = bindingFor(fastIsMain ? main.model : fast, 'off')
+        if (fastIsMain) this.escalationBinding = null
+      }
+      this.delegation = {
+        ...assignment, maxTurns: Math.min(assignment.maxTurns, Math.max(1, this.maxTurns - 2)),
+      }
+    } else {
+      executor = main
+      this.escalationBinding = null
+    }
+    await this.activateModel(executor)
+    const delegated = this.escalationBinding && this.delegation
+    const tier = delegated?.executor ?? 'brain'
+    const reason = !delegated ? (this.readOnly ? '主模型只读' : '主模型直接处理') :
+      delegated.access === 'read' ? '委派只读任务' : '主模型已分工'
+    this.publishRoute('architect_ready', executor, tier, { ...decision, reason }, main)
+  }
+
   async prompt(
     userText: string,
     attachments?: AttachmentRef[],
     options?: {
       skillEntries?: SkillEntry[]
       invokedSkills?: SkillInvocationRef[]
-      routeDecision?: RouteDecision
-      architectBinding?: ActiveModelBinding
-      escalationBinding?: ActiveModelBinding
+      routing?: RoutingPool
     },
   ): Promise<PromptRunSummary> {
-    if (this.running) {
-      throw new Error('当前会话正在运行中，请先等待完成或点击停止')
-    }
-    const entries = options?.skillEntries?.filter((s) => s.enabled && s.body.trim().length > 0) ?? []
-    const refs =
-      options?.invokedSkills && options.invokedSkills.length > 0
-        ? options.invokedSkills
-        : entries.map((e) => toSkillInvocationRef(e, 'manual'))
+    if (this.running) throw new Error('请等待任务完成或先停止')
+    const entries = options?.skillEntries?.filter(s => s.enabled && s.body.trim()) ?? []
+    const refs = options?.invokedSkills?.length ? options.invokedSkills : entries.map(e => toSkillInvocationRef(e, 'manual'))
     this.activeTurnSkillEntries = entries
-    this.activeArchitectPlan = null
-    this.escalationBinding = options?.escalationBinding ?? null
-    this.escalatedThisRun = false
-    this.consecutiveToolErrorTurns = 0
-    this.recordUserMessage(userText, attachments, refs)
-
-    // v1.1 Architect-Editor 分层接力：复杂任务先唤醒多令牌池选出的「大脑」执行 1 轮极简定盘，再交由执行模型落地
-    const rd = options?.routeDecision
-    if (rd && rd.mode !== 'manual') {
-      this.emit({
-        type: 'route_decision',
-        phase: rd.useArchitectHandoff && options?.architectBinding ? 'architect_planning' : 'dispatched',
-        mode: rd.mode,
-        strategy: rd.strategy,
-        modelId: this.binding.model.id,
-        tokenLabel: this.binding.token.label,
-        thinkingLevel: this.binding.thinkingLevel,
-        tier: rd.tier,
-        reason: rd.reason,
-        estimatedSavingsPct: rd.estimatedSavingsPct,
-        architectModelId: options?.architectBinding?.model.id,
-      })
-    }
-
-    if (
-      rd?.useArchitectHandoff &&
-      options?.architectBinding &&
-      options.architectBinding.model.id !== this.binding.model.id
-    ) {
-      const planRes = await generateArchitectPlan({
-        architectBinding: options.architectBinding,
-        userText,
-        workingMemoryBlock: this.workingMemory.goal ? renderWorkingMemoryBlock(this.workingMemory) : undefined,
-        cwd: this.cwd,
-        fetchImpl: this.fetchImpl,
-      })
-      if (planRes?.plan) {
-        this.activeArchitectPlan = planRes.plan
-        this.session.appendUsage(
-          'architect_plan',
-          options.architectBinding.model.vendor,
-          options.architectBinding.model.id,
-          options.architectBinding.token.label,
-          {
-            inputTokens: planRes.usage.inputTokens,
-            outputTokens: planRes.usage.outputTokens,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-            totalTokens: planRes.usage.totalTokens,
-          },
-        )
-        this.emit({
-          type: 'route_decision',
-          phase: 'architect_ready',
-          mode: rd.mode,
-          strategy: rd.strategy,
-          modelId: this.binding.model.id,
-          tokenLabel: this.binding.token.label,
-          thinkingLevel: this.binding.thinkingLevel,
-          tier: rd.tier,
-          reason: rd.reason,
-          estimatedSavingsPct: rd.estimatedSavingsPct,
-          architectModelId: options.architectBinding.model.id,
-          planPreview: planRes.plan.slice(0, 220),
-        })
-      }
-    }
-
-    return this.runLoop(1)
+    return this.runLoop(1, options?.routing, signal =>
+      this.startTask(userText, signal, options?.routing, attachments, refs))
   }
 
-  /** 在崩溃恢复或中止切模型后直接续跑（不重复写入用户消息） */
-  async continueRun(): Promise<PromptRunSummary> {
-    if (this.running) {
-      throw new Error('当前会话正在运行中')
+  private resetTask() {
+    this.activeTurnSkillEntries = []
+    this.delegation = undefined
+    this.userReadOnly = false
+    this.route = undefined
+    this.reviewReason = undefined
+    this.consecutiveToolErrorTurns = 0
+    this.workerTurns = 0
+    this.escalationBinding = null
+  }
+
+  private async startTask(
+    userText: string, signal: AbortSignal, pool?: RoutingPool,
+    attachments?: AttachmentRef[], refs?: SkillInvocationRef[],
+  ): Promise<void> {
+    const history = pool ? this.session.buildProjectedMessages().messages : []
+    this.recordUserMessage(userText, attachments, refs)
+    if (!pool || signal.aborted) return
+    const last = previousAssistant(history)
+    const decision = await routeTurnSmart({
+      ...pool, draftText: userText, attachments, invokedSkills: refs, onModelResult: this.onModelResult,
+      history: projectCompletedHistory(history, this.binding.model), currentModel: this.binding.model,
+      currentThinking: this.binding.thinkingLevel, fetchImpl: this.fetchImpl, signal,
+      lastAssistantModel: last && { vendor: last.vendor, modelId: last.model, tokenId: last.tokenId },
+    })
+    await this.dispatch(decision, pool, history, signal)
+  }
+
+  async continueRun(options?: { routing?: RoutingPool; skillEntries?: SkillEntry[] }): Promise<PromptRunSummary> {
+    if (this.running) throw new Error('当前会话正在运行中')
+    const receipt = this.session.getTurnReceipt()
+    if (!receipt?.canContinue) throw new Error('没有未完成的任务')
+    const resumeReason = verificationPrompt(receipt.pendingVerification) ?? '接续中断的任务'
+    const entries = this.session.latestTurn()
+    const user = entries[0]
+    if (user?.type !== 'message' || user.message.role !== 'user') throw new Error('没有可以继续的任务')
+    const message = user.message
+    const saved = entries.findLast(e => e.type === 'route')
+    this.beginContext(typeof message.content === 'string' ? message.content : historyBrief([message]))
+    this.activeTurnSkillEntries = options?.skillEntries?.filter(s => s.enabled) ?? []
+    this.userReadOnly = entries.some(e => e.type === 'message' && e.message.role === 'user' &&
+      typeof e.message.content === 'string' && requestsReadOnly(e.message.content))
+    this.delegation = saved?.delegation
+    this.route = saved?.route
+    this.workerTurns = entries.filter(e => e.type === 'message' && e.message.role === 'assistant').length
+    const pool = options?.routing
+    if (pool && pool.mode !== 'manual' && saved && saved.route.phase !== 'escalated') {
+      const model = pool.models.find(m => m.id === saved.route.architectModelId && m.tokenId === saved.route.architectTokenId)
+      const token = model && pool.tokensPool.find(t => t.id === model.tokenId)
+      if (model && token && !pool.unhealthyTokenIds?.has(token.id) &&
+        (saved.route.phase === 'architect_planning' || model.id !== this.binding.model.id || token.id !== this.binding.token.id)) {
+        this.escalationBinding = { model, token, thinkingLevel: model.supportsReasoning ? 'high' : 'off' }
+      }
     }
-    return this.runLoop(0)
+    return this.runLoop(0, pool, async () => {
+      if (saved && (!pool || pool.mode === 'manual')) {
+        this.reviewReason = resumeReason
+        this.publishRoute('dispatched', this.binding, 'worker', {
+          mode: 'manual', strategy: 'manual', reason: '指定模型接续',
+        })
+      } else if (saved?.route.phase === 'architect_planning' && this.escalationBinding) {
+        await this.escalate('规划中断，主模型接手')
+      } else if (this.escalationBinding && this.delegation && this.workerTurns >= this.delegation.maxTurns) {
+        await this.escalate('委派轮数已用完，核查已有结果')
+      } else {
+        this.reviewReason = resumeReason
+        if (saved && pool && (saved.route.phase === 'architect_planning' ||
+          saved.route.tokenId !== this.binding.token.id || saved.route.modelId !== this.binding.model.id)) {
+          this.publishRoute('dispatched', this.binding, 'worker', {
+            mode: pool.mode, strategy: 'l0-worker', reason: '当前模型接续',
+          }, this.escalationBinding ?? undefined)
+        }
+      }
+    })
+  }
+
+  private async escalate(reason: string): Promise<void> {
+    const main = this.escalationBinding
+    if (!main) return
+    this.escalationBinding = null
+    this.reviewReason = reason
+    await this.activateModel(main)
+    this.publishRoute('escalated', main, 'brain', {
+      mode: this.route?.mode ?? 'auto', strategy: 'l2-escalation', reason,
+    }, main)
+  }
+
+  private missingVerification(): string | undefined {
+    if (!this.delegation || this.delegation.verify === 'none' || !this.escalationBinding) return
+    return verificationPrompt(this.session.getTurnReceipt()?.pendingVerification)
   }
 
   private buildContextForTurn(): CanonicalMessage[] {
     const projected = this.session.buildProjectedMessages().messages
-    const systemSections: string[] = [
-      this.baseSystemPrompt,
-      `当前工作区目录：${this.cwd}`,
-      `当前运行模型：${this.binding.model.id}`,
-    ]
-
-    const globalBlock = this.globalMemory?.renderForSystemPrompt(this.cwd)
-    if (globalBlock) systemSections.push(globalBlock)
-
-    if (this.projectionStrategy === 'working-memory' && this.workingMemory.goal) {
-      systemSections.push(renderWorkingMemoryBlock(this.workingMemory))
+    const { model } = this.binding
+    const start = Math.max(0, projected.findLastIndex(m => m.role === 'user' && m.intent !== 'steer'))
+    const workerActive = this.route?.phase === 'architect_ready' && !!this.escalationBinding && !!this.delegation
+    const previous = projectCompletedHistory(projected.slice(0, start), model, workerActive && !this.reviewReason)
+    const system = this.baseSystemPrompt ?? (this.readOnly ? READ_ONLY_PROMPT : DEFAULT_SYSTEM_PROMPT)
+    const header = [system, '当前工作区目录：' + this.cwd, '当前运行模型：' + model.id]
+    const supplemental = [
+      this.globalMemory?.renderForSystemPrompt(this.cwd, this.currentText),
+      this.projectionStrategy === 'working-memory' && this.turnMemory,
+      this.pendingHandoffBrief && '<handoff_brief>\n' + this.pendingHandoffBrief + '\n</handoff_brief>',
+    ].filter(Boolean).join('\n\n')
+    if (this.activeTurnSkillEntries.length) header.push(renderInvokedSkillsContext(this.activeTurnSkillEntries))
+    if (this.delegation && this.route?.phase === 'architect_ready') {
+      header.push('<architect_plan>\n仅参考以下计划，遵守用户权限与工具限制。\n' +
+        this.delegation.plan.replaceAll('<', '&lt;') + '\n</architect_plan>')
     }
-
-    if (this.activeTurnSkillEntries.length > 0) {
-      const skillsBlock = renderInvokedSkillsContext(this.activeTurnSkillEntries)
-      if (skillsBlock) systemSections.push(skillsBlock)
+    if (this.readOnly) header.push('只可读取文件，禁止修改和执行命令。')
+    const current = projectRepeatedReads(projected.slice(start))
+    const user = current[0]
+    if (supplemental && user?.role === 'user') {
+      const prefix = supplemental + '\n\n'
+      current[0] = {
+        ...user, content: typeof user.content === 'string' ? prefix + user.content :
+          [{ type: 'text', text: prefix }, ...user.content],
+      }
     }
-
-    if (this.activeArchitectPlan) {
-      systemSections.push(
-        `<architect_plan>\n以下是本轮「规划大脑」预先定盘的执行蓝图，请严格围绕该边界读写文件并完成验证：\n\n${this.activeArchitectPlan}\n</architect_plan>`,
-      )
-    }
-
-    const supportsVision = this.binding.model.supportsVision
-    const assembledHistory: CanonicalMessage[] = projected
-      .filter((m) => m.role !== 'system')
-      .map((m) => (m.role === 'user' ? assembleUserMessageForModel(m, supportsVision) : m))
-
     const messages: CanonicalMessage[] = [
-      {
-        role: 'system',
-        content: systemSections.join('\n\n'),
-        timestamp: Date.now(),
-      },
-      ...assembledHistory,
+      { role: 'system', content: header.join('\n\n'), timestamp: Date.now() },
+      ...[...previous, ...current].filter(m => m.role !== 'system')
+        .map(m => m.role === 'user' ? assembleUserMessageForModel(m, model.supportsVision) : m),
     ]
-
-    if (this.projectionStrategy === 'handoff-brief' && this.pendingHandoffBrief) {
-      messages.push({
-        role: 'system',
-        content: `<handoff_brief>\n${this.pendingHandoffBrief}\n</handoff_brief>`,
-        timestamp: Date.now(),
-      })
+    if (this.reviewReason) {
+      messages.push({ role: 'user', content: this.reviewReason + '。核对工具回执，避免重做已完成的操作。', timestamp: Date.now() })
     }
-
     return messages
   }
 
@@ -737,6 +856,7 @@ export class AgentEngine {
     signal: AbortSignal,
   ): Promise<StreamModelOutput> {
     const ctxWindow = this.binding.model.contextWindow
+    const waitingForEvidence = Boolean(this.missingVerification())
     let lastOutput: StreamModelOutput | undefined
 
     for (let attempt = 0; attempt <= this.maxStreamRetries; attempt++) {
@@ -771,13 +891,13 @@ export class AgentEngine {
         output = await streamModel({
           binding: this.binding,
           messages: contextMessages,
-          tools: this.tools,
+          tools: this.readOnly ? this.tools.filter(t => t.name === 'read') : this.tools,
           signal,
           promptCacheKey: `yituo-work:${this.session.header.id}`,
           enablePromptCache: true,
           fetchImpl: this.fetchImpl,
           onDelta: (delta) => {
-            if (delta.type === 'text_delta' && delta.text) {
+            if (delta.type === 'text_delta' && delta.text && !waitingForEvidence) {
               this.emit({ type: 'message_delta', kind: 'text', delta: delta.text })
             } else if (delta.type === 'thinking_delta' && delta.text) {
               this.emit({ type: 'message_delta', kind: 'thinking', delta: delta.text })
@@ -812,6 +932,7 @@ export class AgentEngine {
         }
       }
 
+      this.onModelResult?.(this.binding.token.id, output)
       lastOutput = output
       if (signal.aborted || output.message.stopReason === 'aborted') {
         return output
@@ -819,6 +940,7 @@ export class AgentEngine {
       if (output.message.stopReason !== 'error') {
         return output
       }
+      if (output.message.errorMessage === EMPTY_MODEL_RESPONSE && attempt > 0) return output
       if (attempt >= this.maxStreamRetries || !isRetryableStreamFailure(output, ctxWindow)) {
         return output
       }
@@ -839,29 +961,39 @@ export class AgentEngine {
           },
         }
       }
+      this.recordAuxiliaryCall('retry', output)
     }
 
     return lastOutput!
+  }
+
+  private recordAuxiliaryCall(kind: string, output: StreamModelOutput): void {
+    const { vendor, model, tokenLabel, usage } = output.message
+    this.session.appendUsage(kind, vendor, model, tokenLabel ?? this.binding.token.label, usage)
   }
 
   private drainSteerMessages(): number {
     let added = 0
     while (this.steerQueue.length > 0) {
       const nextText = this.steerQueue.shift()!
-      this.recordUserMessage(nextText)
+      this.recordUserMessage(nextText, undefined, undefined, 'steer')
       added++
     }
     return added
   }
 
-  private async runLoop(initialMessagesAdded: number): Promise<PromptRunSummary> {
+  private async runLoop(
+    initialMessagesAdded: number,
+    pool: RoutingPool | undefined,
+    prepare: (signal: AbortSignal) => Promise<void>,
+  ): Promise<PromptRunSummary> {
     this.running = true
     this.abortController = new AbortController()
     const signal = this.abortController.signal
     const metrics: StreamModelMetrics[] = []
     let turns = 0
     let messagesAdded = initialMessagesAdded
-    let finalStopReason: StopReason = 'stop'
+    let finalStopReason: StopReason = 'length'
     let overflowCompactedForCurrentTurn = false
 
     this.emit({
@@ -872,6 +1004,7 @@ export class AgentEngine {
     })
 
     try {
+      await prepare(signal)
       while (turns < this.maxTurns) {
         if (signal.aborted) {
           finalStopReason = 'aborted'
@@ -884,7 +1017,7 @@ export class AgentEngine {
         const ctxWindow = this.binding.model.contextWindow
         if (ctxWindow > 0 && estTokens > ctxWindow * this.autoCompactRatio) {
           const compacted = await compactSessionClientPi({
-            session: this.session,
+            session: this.session, trigger: 'automatic',
             keepRecentTokens: Math.floor(this.binding.model.contextWindow * 0.25),
             summarizerBinding: this.summarizerBinding,
             fetchImpl: this.fetchImpl,
@@ -903,6 +1036,10 @@ export class AgentEngine {
           }
         }
 
+        if (signal.aborted) {
+          finalStopReason = 'aborted'
+          break
+        }
         const turnIndex = turns
         turns++
 
@@ -912,6 +1049,8 @@ export class AgentEngine {
           model: this.binding.model.id,
           vendor: this.binding.model.vendor,
           tokenLabel: this.binding.token.label,
+          tokenId: this.binding.token.id,
+          thinkingLevel: this.binding.thinkingLevel,
         })
         this.emit({
           type: 'message_start',
@@ -922,11 +1061,12 @@ export class AgentEngine {
 
         const streamOutput = await this.streamTurnWithRetry(contextMessages, signal)
 
-        // 消耗一次性 handoff brief
-        this.pendingHandoffBrief = null
-
         metrics.push(streamOutput.metrics)
         const assistantMsg = streamOutput.message
+        if (!signal.aborted && assistantMsg.stopReason !== 'error' && assistantMsg.stopReason !== 'aborted') {
+          this.pendingHandoffBrief = null
+          this.reviewReason = undefined
+        }
 
         // 上下文超限自愈：仅允许针对同一轮次自动客户端压缩并续跑重试 1 次（防死循环）
         if (
@@ -936,7 +1076,7 @@ export class AgentEngine {
         ) {
           overflowCompactedForCurrentTurn = true
           const compacted = await compactSessionClientPi({
-            session: this.session,
+            session: this.session, trigger: 'automatic',
             keepRecentTokens: Math.max(1000, Math.floor(ctxWindow * 0.2)),
             summarizerBinding: this.summarizerBinding,
             fetchImpl: this.fetchImpl,
@@ -951,7 +1091,20 @@ export class AgentEngine {
               keptFromEntryId: compacted.firstKeptEntryId,
               summaryPreview: compacted.summary.slice(0, 160),
             })
+            this.recordAuxiliaryCall('overflow', streamOutput)
             turns--
+            continue
+          }
+        }
+
+        const toolCalls = assistantMsg.content.filter((b): b is ToolCallBlock => b.type === 'toolCall')
+        if (!signal.aborted && this.escalationBinding && turns < this.maxTurns && assistantMsg.stopReason !== 'aborted') {
+          const reason = assistantMsg.stopReason === 'error' ? '执行模型请求失败' :
+            !toolCalls.length ? this.missingVerification() : undefined
+          if (reason) {
+            this.recordAuxiliaryCall('worker', streamOutput)
+            this.emit({ type: 'turn_end', turnIndex, message: assistantMsg, toolResults: [] })
+            await this.escalate(reason)
             continue
           }
         }
@@ -976,7 +1129,6 @@ export class AgentEngine {
         // 本轮模型调用成功，重置溢出自愈锁
         overflowCompactedForCurrentTurn = false
 
-        const toolCalls = assistantMsg.content.filter((b): b is ToolCallBlock => b.type === 'toolCall')
         if (toolCalls.length === 0) {
           this.workingMemory = updateWorkingMemoryFromTurn(this.workingMemory, { assistant: assistantMsg })
           this.session.appendWorkingMemory(this.workingMemory)
@@ -990,7 +1142,9 @@ export class AgentEngine {
           }
           if (!signal.aborted && this.followUpQueue.length > 0) {
             const nextFollowUp = this.followUpQueue.shift()!
-            this.recordUserMessage(nextFollowUp)
+            this.session.appendRunEnd(assistantMsg.stopReason)
+            this.resetTask()
+            await this.startTask(nextFollowUp, signal, pool)
             messagesAdded++
             continue
           }
@@ -1001,41 +1155,18 @@ export class AgentEngine {
 
         // 串行执行工具批次（保证文件 edit 顺序一致且每步可即时响应 abort 或 steer 插队）
         const toolResults: ToolResultMessage[] = []
-        let steeredMidBatch = false
-        for (let i = 0; i < toolCalls.length; i++) {
-          const tc = toolCalls[i]!
-          if (signal.aborted) {
-            finalStopReason = 'aborted'
-            break
-          }
-          const tr = await this.executeSingleTool(tc, signal)
+        for (const tc of toolCalls) {
+          const skip = signal.aborted || (toolResults.length > 0 && this.steerQueue.length > 0)
+          const tr: ToolResultMessage = skip ? {
+            role: 'toolResult', toolCallId: tc.id, toolName: tc.name, isError: true, timestamp: Date.now(),
+            content: [{ type: 'text', text: signal.aborted ? '已停止，未执行' : '已跳过工具执行：收到新的高优先级插队指令。' }],
+          } : await this.executeSingleTool(tc, signal)
           this.session.appendMessage(tr)
           messagesAdded++
           toolResults.push(tr)
           this.emit({ type: 'message_start', role: 'toolResult' })
           this.emit({ type: 'message_end', message: tr })
-
-          if (!signal.aborted && this.steerQueue.length > 0 && i < toolCalls.length - 1) {
-            steeredMidBatch = true
-            // 为同批次中未执行的剩余工具调用补齐跳过结果，严格保持 toolCall/toolResult 配对不变量
-            for (let j = i + 1; j < toolCalls.length; j++) {
-              const skippedTc = toolCalls[j]!
-              const skippedTr: ToolResultMessage = {
-                role: 'toolResult',
-                toolCallId: skippedTc.id,
-                toolName: skippedTc.name,
-                content: [{ type: 'text', text: '已跳过工具执行：收到新的高优先级插队指令。' }],
-                isError: true,
-                timestamp: Date.now(),
-              }
-              this.session.appendMessage(skippedTr)
-              messagesAdded++
-              toolResults.push(skippedTr)
-              this.emit({ type: 'message_start', role: 'toolResult' })
-              this.emit({ type: 'message_end', message: skippedTr })
-            }
-            break
-          }
+          if (tr.details?.denied) this.abort()
         }
 
         this.workingMemory = updateWorkingMemoryFromTurn(this.workingMemory, {
@@ -1051,46 +1182,36 @@ export class AgentEngine {
           break
         }
 
-        // L2 Cascade Escalation：执行模型连续 2 轮工具全败时，自动升档接力给大脑模型（最多 1 次，防死循环）
-        const hadToolErrors = toolResults.length > 0 && toolResults.every((r) => r.isError)
+        const hadToolErrors = toolResults.length > 0 && toolResults.every(r => r.isError)
         this.consecutiveToolErrorTurns = hadToolErrors ? this.consecutiveToolErrorTurns + 1 : 0
-        if (
-          !signal.aborted &&
-          this.consecutiveToolErrorTurns >= 2 &&
-          !this.escalatedThisRun &&
-          this.escalationBinding &&
-          this.escalationBinding.model.id !== this.binding.model.id
-        ) {
-          this.escalatedThisRun = true
-          this.consecutiveToolErrorTurns = 0
-          await this.switchModel(this.escalationBinding)
-          this.emit({
-            type: 'route_decision',
-            phase: 'escalated',
-            mode: 'auto',
-            strategy: 'l2-escalation',
-            modelId: this.binding.model.id,
-            tokenLabel: this.binding.token.label,
-            thinkingLevel: this.binding.thinkingLevel,
-            tier: 'brain',
-            reason: '连续报错 · 自动升档大脑',
-          })
+        if (this.escalationBinding && turns < this.maxTurns) {
+          this.workerTurns++
+          if (this.consecutiveToolErrorTurns >= 2) await this.escalate('工具连续失败，主模型接手')
+          else if (this.delegation && this.workerTurns >= this.delegation.maxTurns) await this.escalate('已达委派轮数，主模型接手')
         }
 
-        if (steeredMidBatch || this.steerQueue.length > 0) {
+        if (this.steerQueue.length > 0) {
           messagesAdded += this.drainSteerMessages()
         }
       }
+    } catch (error) {
+      finalStopReason = signal.aborted ? 'aborted' : 'error'
+      if (!signal.aborted) throw error
     } finally {
       this.running = false
       this.abortController = undefined
-      this.activeTurnSkillEntries = []
-      this.activeArchitectPlan = null
-      this.escalationBinding = null
+      this.resetTask()
+      try {
+        this.session.appendRunEnd(finalStopReason)
+      } catch {
+        finalStopReason = 'error'
+        this.emit({ type: 'error', message: '无法保存任务状态' })
+      }
       this.emit({
         type: 'agent_end',
         sessionId: this.session.header.id,
         stopReason: finalStopReason,
+        receipt: this.session.getTurnReceipt(),
         messagesAdded,
       })
     }
@@ -1113,7 +1234,8 @@ export class AgentEngine {
       args: tc.arguments,
     })
 
-    const tool = this.toolsByName.get(tc.name)
+    const restricted = tc.name !== 'read' && (this.readOnly || this.steerQueue.some(requestsReadOnly))
+    const tool = restricted ? undefined : this.toolsByName.get(tc.name)
     if (!tool) {
       const durationMs = Math.round(performance.now() - startedAt)
       this.emit({
@@ -1127,7 +1249,7 @@ export class AgentEngine {
         role: 'toolResult',
         toolCallId: tc.id,
         toolName: tc.name,
-        content: [{ type: 'text', text: `未知工具：${tc.name}` }],
+        content: [{ type: 'text', text: restricted ? '任务只允许读取文件' : `未知工具：${tc.name}` }],
         isError: true,
         timestamp: Date.now(),
       }
@@ -1135,7 +1257,10 @@ export class AgentEngine {
 
     // 审批检查
     const approvalCheck = evaluateToolApproval(this.approvalMode, tc.name, tc.arguments, this.cwd)
-    if (approvalCheck.needsApproval && !this.sessionApprovedTools.has(tc.name)) {
+    const scope = tc.name === 'bash' ? 'bash:' + String(tc.arguments.command ?? '') : tc.name
+    const clearFile = tc.name === 'write' && tc.arguments.content === ''
+    if (!signal.aborted && approvalCheck.needsApproval &&
+      (approvalCheck.outsideWorkspace || clearFile || !this.sessionApprovedTools.has(scope))) {
       if (!this.requestApproval) {
         const durationMs = Math.round(performance.now() - startedAt)
         this.emit({
@@ -1154,16 +1279,23 @@ export class AgentEngine {
           timestamp: Date.now(),
         }
       }
-      const decision = await this.requestApproval({
+      let cancel!: () => void
+      const cancelled = new Promise<'deny'>(resolve => { cancel = () => resolve('deny') })
+      signal.addEventListener('abort', cancel, { once: true })
+      const edits = tc.name === 'edit' ? parseEditItems(tc.arguments) : undefined
+      const approval = this.requestApproval({
+        edits: Array.isArray(edits) ? edits : undefined,
         toolCallId: tc.id,
         toolName: tc.name,
         args: tc.arguments,
         reason: approvalCheck.reason,
         outsideWorkspace: approvalCheck.outsideWorkspace,
-      })
-      if (decision === 'allow-session') {
-        this.sessionApprovedTools.add(tc.name)
-      } else if (decision === 'deny') {
+      }, signal)
+      const decision = await Promise.race([approval, cancelled]).finally(() => signal.removeEventListener('abort', cancel))
+      if (decision === 'allow-session' && !signal.aborted && !approvalCheck.outsideWorkspace && !clearFile) {
+        this.sessionApprovedTools.add(scope)
+      }
+      if ((decision !== 'allow-once' && decision !== 'allow-session') || signal.aborted) {
         const durationMs = Math.round(performance.now() - startedAt)
         this.emit({
           type: 'tool_execution_end',
@@ -1176,7 +1308,8 @@ export class AgentEngine {
           role: 'toolResult',
           toolCallId: tc.id,
           toolName: tc.name,
-          content: [{ type: 'text', text: `用户拒绝执行 ${tc.name}（${approvalCheck.reason}）` }],
+          content: [{ type: 'text', text: signal.aborted ? '已停止，未执行' : `用户拒绝执行 ${tc.name}（${approvalCheck.reason}）` }],
+          details: { denied: true },
           isError: true,
           timestamp: Date.now(),
         }
@@ -1184,6 +1317,7 @@ export class AgentEngine {
     }
 
     try {
+      signal.throwIfAborted()
       const execResult = await tool.execute(tc.id, tc.arguments, {
         cwd: this.cwd,
         artifactDir: this.artifactDir,

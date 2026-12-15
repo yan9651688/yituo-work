@@ -1,12 +1,12 @@
 /**
  * 实验 E6：异构多令牌池「大脑-执行者」智能路由定量对照实验
  *
- * 使用 packages/core 真实定价引擎与冷/热缓存模型，在 20 条分层开发任务（含简单问答、单文件修 Bug、
+ * 使用本地参考价、模拟输入和假定的缓存状态，在 20 条分层开发任务（含简单问答、单文件修 Bug、
  * 深上下文 30k 热缓存追问、带图 UI 排查、跨文件架构重构）上定量对比 4 套策略：
  * - Baseline A：全程锁死顶级大脑模型（claude-fable-5）
- * - Baseline B：每轮前置顶级大脑模型（claude-fable-5）做派单路由器
- * - Strategy C：v1.1 L0 本地规则 + Prompt Cache Affinity + L1 便宜快模路由
- * - Strategy D：v1.1 Strategy C + 复杂任务「大脑 1 轮极简定盘 → 执行模型落地」分层接力
+ * - Baseline B：每个任务前置顶级大脑模型（claude-fable-5）做派单路由器
+ * - Strategy C：L0 本地规则 + Prompt Cache Affinity + L1 便宜快模路由
+ * - Strategy D：Strategy C + 复杂任务「大脑 1 轮极简定盘 → 执行模型落地」分层接力
  */
 
 import { writeFileSync } from 'node:fs'
@@ -190,7 +190,7 @@ function runBenchmark(): void {
       overrideOutputTokens: task.outputTokensPerTurn,
     }).taskTotalUsd
 
-    // Baseline B: 每轮先让顶级大脑当路由器（1200 in + 120 out）再派单
+    // Baseline B: 每个任务先用主模型分类，假设输出 120 Token
     const topRouterTax = estimateTurnCostLocal({
       model: brain,
       history: [],
@@ -220,7 +220,7 @@ function runBenchmark(): void {
         overrideOutputTokens: task.outputTokensPerTurn,
       }).taskTotalUsd
 
-    // Strategy C & D: 真实运行 v1.1 routeTurnLocal
+    // Strategy C & D: 运行当前 routeTurnLocal
     const routed = routeTurnLocal({
       mode: 'auto',
       models: MODELS,
@@ -264,7 +264,7 @@ function runBenchmark(): void {
         overrideOutputTokens: task.outputTokensPerTurn,
       }).taskTotalUsd
 
-    // Strategy D（复杂任务由大脑 1 轮极简定盘 ≤320 tokens + Worker 多轮落地执行）
+    // Strategy D（另计一次假定输出 320 Token 的规划，保留与其他方案相同的执行轮数）
     strategyDRouterTaxUsd += l1Tax
     const execCostD = estimateTurnCostLocal({
       model: routed.decision.targetModel,
@@ -273,7 +273,7 @@ function runBenchmark(): void {
       draftAttachments: attachments,
       catalog,
       lastAssistantModel: lastAssistant,
-      overrideTurns: routed.decision.useArchitectHandoff ? Math.max(1, task.turns - 1) : task.turns,
+      overrideTurns: task.turns,
       overrideOutputTokens: task.outputTokensPerTurn,
     }).taskTotalUsd
 
@@ -291,7 +291,7 @@ function runBenchmark(): void {
     strategyDUsd += l1Tax + architectPlanCost + execCostD
   }
 
-  // 专项验证：同档异构池（claude-sonnet-4-6 + gpt-5.4）在 gpt-5.4 30k 热缓存下小追问 100% 触发缓存亲和保护（不倒赔冷重传税）
+  // 专项验证：同档异构池（claude-sonnet-4-6 + gpt-5.4）在 gpt-5.4 30k 热缓存下小追问 是否沿用上轮模型
   const midTierPool = MODELS.filter((m) => m.id === 'claude-sonnet-4-6' || m.id === 'gpt-5.4')
   const midStickyRes = routeTurnLocal({
     mode: 'auto',
@@ -306,6 +306,8 @@ function runBenchmark(): void {
 
   const pct = (val: number): string => `${(((baselineAUsd - val) / baselineAUsd) * 100).toFixed(1)}%`
   const summary = {
+    measurement: 'simulation',
+    assumptions: 'Fallback rates, fixed execution turns, successful delegation when planned, no retries or takeover.',
     topology: {
       brain: brain.id,
       worker: worker.id,
@@ -313,6 +315,7 @@ function runBenchmark(): void {
       visionFallback: topo.visionFallback?.id,
     },
     taskCount: TASKS.length,
+    warmRoutes: strategyDWarmCacheKept,
     baselineA_allBrainUsd: Number(baselineAUsd.toFixed(4)),
     baselineB_topModelRouterUsd: Number(baselineBUsd.toFixed(4)),
     baselineB_routerTaxUsd: Number(baselineBRouterTaxUsd.toFixed(4)),
@@ -332,7 +335,7 @@ function runBenchmark(): void {
     'utf8',
   )
 
-  console.log('=== E6 异构多令牌智能路由对照实验（20 条分层任务） ===')
+  console.log('=== E6 异构模型路由成本模拟（本地参考价，20 条任务） ===')
   console.log(JSON.stringify(summary, null, 2))
 }
 

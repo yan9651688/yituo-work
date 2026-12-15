@@ -540,6 +540,21 @@ export function SettingsModal() {
   const pickAvatar = useWorkbenchStore((s) => s.pickAvatar)
   const clearAvatar = useWorkbenchStore((s) => s.clearAvatar)
 
+  const memoryError = useWorkbenchStore(s => s.memoryError)
+  const [savingMode, setSavingMode] = useState(false)
+  const [modeError, setModeError] = useState(false)
+  const changeMode = async (input: { approvalMode: ToolApprovalMode } | { globalMemoryMode: GlobalMemoryMode }) => {
+    if (savingMode) return
+    setModeError(false)
+    setSavingMode(true)
+    try {
+      await updateSettings(input)
+    } catch {
+      setModeError(true)
+    } finally {
+      setSavingMode(false)
+    }
+  }
   const [tab, setTab] = useState<SettingsTab>(initialFocus)
   const [label, setLabel] = useState('')
   const [group, setGroup] = useState('')
@@ -554,6 +569,7 @@ export function SettingsModal() {
   useEffect(() => {
     if (open) {
       setTab(initialFocus)
+      setModeError(false)
       setTokenErr(null)
       setAvatarErr(null)
       setDisplayNameDraft(settings.userDisplayName ?? '')
@@ -744,8 +760,9 @@ export function SettingsModal() {
                 <span style={{ color: 'var(--text-primary)' }}>工具权限</span>
                 <select
                   data-testid="select-approval-mode"
+                  disabled={savingMode}
                   value={settings.approvalMode}
-                  onChange={(e) => void updateSettings({ approvalMode: e.target.value as ToolApprovalMode })}
+                  onChange={(e) => void changeMode({ approvalMode: e.target.value as ToolApprovalMode })}
                   className="yw-transition yw-input rounded-[8px] px-2.5 py-1.5 text-[12.5px] outline-none"
                 >
                   <option value="auto-all">全自动</option>
@@ -758,25 +775,34 @@ export function SettingsModal() {
               <div className="flex items-center justify-between gap-3">
                 <span style={{ color: 'var(--text-primary)' }}>跨会话记忆</span>
                 <select
+                  data-testid="select-memory-mode"
+                  disabled={savingMode || !!memoryError}
                   value={settings.globalMemoryMode}
-                  onChange={(e) => void updateSettings({ globalMemoryMode: e.target.value as GlobalMemoryMode })}
+                  onChange={(e) => void changeMode({ globalMemoryMode: e.target.value as GlobalMemoryMode })}
                   className="yw-transition yw-input rounded-[8px] px-2.5 py-1.5 text-[12.5px] outline-none"
                 >
-                  <option value="auto">自动入库</option>
-                  <option value="confirm">确认后入库</option>
+                  <option value="confirm">先确认</option>
+                  <option value="auto">自动记住</option>
+                  <option value="off">暂停使用</option>
                 </select>
               </div>
 
+              {(modeError || memoryError) && (
+                <span role="alert" className="text-[12px] text-[var(--status-err-fg)]">
+                  {modeError ? '设置未保存，请重试' : memoryError}
+                </span>
+              )}
+
               {/* 便宜辅助模型（单次成本精估与压缩） */}
               <div className="flex items-center justify-between gap-3">
-                <span style={{ color: 'var(--text-primary)' }}>成本精估模型</span>
+                <span style={{ color: 'var(--text-primary)' }}>辅助模型</span>
                 <select
                   data-testid="select-helper-model"
                   value={settings.helperModelId}
                   onChange={(e) => void updateSettings({ helperModelId: e.target.value })}
                   className="yw-transition yw-input max-w-[248px] rounded-[8px] px-2.5 py-1.5 font-mono text-[12px] outline-none"
                 >
-                  <option value="">自动（{helperModel?.id ?? '最便宜可用'}）</option>
+                  <option value="">自动选择</option>
                   {models.map((m) => (
                     <option key={`${m.tokenId}:${m.id}`} value={m.id}>
                       {m.id} · {m.tokenLabel}
@@ -906,7 +932,7 @@ export function SettingsModal() {
             </div>
           ) : tab === 'tokens' ? (
             <div className="flex flex-col gap-4">
-              {/* v1.1 多令牌智能大脑选择器 */}
+              {/* v1.1 模型调度选择器 */}
               {models.length > 0 && (
                 <div
                   data-testid="brain-router-card"
@@ -916,7 +942,7 @@ export function SettingsModal() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[13px] font-medium" style={{ color: 'var(--text-primary)' }}>
                       <IconBolt size={13} style={{ color: 'var(--skill-accent-fg)' }} />
-                      <span>多令牌智能大脑</span>
+                      <span>模型调度</span>
                     </span>
                     <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       {poolTopology.isHeterogeneous ? '异构协同就绪' : '单模型直连'}
@@ -925,7 +951,7 @@ export function SettingsModal() {
 
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                      规划大脑
+                      主模型
                     </span>
                     <select
                       data-testid="select-brain-model"
@@ -940,7 +966,8 @@ export function SettingsModal() {
                           void setPreferredBrain('', '')
                           return
                         }
-                        const [tid, mid] = val.split('::')
+                        const [tid, ...parts] = val.split('::')
+                        const mid = parts.join('::')
                         if (mid) void setPreferredBrain(mid, tid ?? '')
                       }}
                       className="yw-transition yw-input max-w-[260px] rounded-[8px] px-2.5 py-1 font-mono text-[12px] outline-none"
@@ -956,26 +983,19 @@ export function SettingsModal() {
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-0.5 text-[11px]">
-                    <div className="rounded-[8px] px-2.5 py-1.5" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-hairline)' }}>
-                      <div style={{ color: 'var(--text-muted)' }}>规划大脑</div>
-                      <div className="mt-0.5 truncate font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {poolTopology.brain?.id ?? '—'}
-                      </div>
+                  {poolTopology.isHeterogeneous && (
+                    <div className="flex min-w-0 flex-col gap-2 text-[12px] text-[var(--text-secondary)]">
+                      {[
+                        ['执行模型', poolTopology.worker?.id],
+                        ['轻量模型', poolTopology.dispatcher?.id],
+                      ].map(([label, id]) => (
+                        <div key={label} className="flex justify-between gap-2">
+                          <span className="shrink-0">{label}</span>
+                          <span className="truncate font-mono" title={id}>{id}</span>
+                        </div>
+                      ))}
                     </div>
-                    <div className="rounded-[8px] px-2.5 py-1.5" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-hairline)' }}>
-                      <div style={{ color: 'var(--text-muted)' }}>执行主力</div>
-                      <div className="mt-0.5 truncate font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {poolTopology.worker?.id ?? '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-[8px] px-2.5 py-1.5" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-hairline)' }}>
-                      <div style={{ color: 'var(--text-muted)' }}>反射分流</div>
-                      <div className="mt-0.5 truncate font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {poolTopology.dispatcher?.id ?? '—'}
-                      </div>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
 

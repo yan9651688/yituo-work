@@ -20,10 +20,11 @@ import {
 } from 'electron'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import type { RecoveredIndex } from './session-index'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import {
@@ -33,6 +34,7 @@ import {
   estimateInvokedSkillsTokens,
   fetchYituoPricingCatalog,
   selectCheapHelperModel,
+  toSkillInvocationRef,
   YITUO_PROD_ORIGIN,
   YituoDeviceAuthClient,
   type ActiveModelBinding,
@@ -42,6 +44,7 @@ import {
   type ModelPoolTopology,
   type PricingCatalog,
   type RoutingMode,
+  type RoutingPool,
   type SkillInvocationRef,
   type TokenPoolEntry,
   type ToolApprovalDecision,
@@ -72,7 +75,7 @@ import {
 import { KeyStore, maskApiKey, type SecretCipher } from './keystore'
 import { getSpriteContentType, PET_PROTOCOL_SCHEME, PetCatalogService } from './pets'
 import { SkillCatalogService } from './skills'
-import { AppStateStore } from './state'
+import { AppStateStore, trashArchivedThread } from './state'
 import { AgentWorkerHost } from './worker-host'
 
 const execFileAsync = promisify(execFile)
@@ -156,6 +159,7 @@ let cachedTokensMeta: PublicTokenInfo[] = []
 let cachedModels: ModelDescriptor[] = []
 let cachedPricing: PricingCatalog = createFallbackPricingCatalog()
 let cachedGlobalMemories: GlobalMemoryItem[] = []
+let memoryError: string | undefined
 let origin = YITUO_PROD_ORIGIN
 
 interface StoredManualToken {
@@ -254,7 +258,8 @@ async function refreshPoolModelsAndPricing(): Promise<{
   poolTopology: ModelPoolTopology
 }> {
   const pool = readTokenPool()
-  const pricing = await fetchYituoPricingCatalog(origin)
+  const pricing = pool.some(token => new URL(token.baseUrl).origin === origin)
+    ? await fetchYituoPricingCatalog(origin) : createFallbackPricingCatalog()
   cachedPricing = pricing
 
   const tokensMeta: PublicTokenInfo[] = []
@@ -305,23 +310,42 @@ async function refreshPoolModelsAndPricing(): Promise<{
 }
 
 function resolveBinding(modelId: string, tokenId: string, thinkingLevel: SendPromptInput['thinkingLevel']): ActiveModelBinding {
-  const pool = readTokenPool()
-  const model =
-    cachedModels.find((m) => m.id === modelId && m.tokenId === tokenId) ??
-    cachedModels.find((m) => m.id === modelId) ??
-    cachedModels[0]
-  if (!model) throw new Error('当前无可用模型，请先登录或补齐易拓令牌')
-  const token = pool.find((t) => t.id === model.tokenId) ?? pool[0]
-  if (!token) throw new Error('未找到对应令牌，请重新登录')
-  return { model, token, thinkingLevel }
+  const model = cachedModels.find(m => m.id === modelId && m.tokenId === tokenId)
+  const token = model && readTokenPool().find(t => t.id === tokenId)
+  if (!model || !token) throw new Error('模型连接已失效，请重新选择')
+  return { model, token, thinkingLevel: model.supportsReasoning ? thinkingLevel : 'off' }
+}
+
+function previousBinding(thread: ThreadSummary): ActiveModelBinding | undefined {
+  const model = cachedModels.find(m => m.id === thread.lastModelId && m.tokenId === thread.lastTokenId)
+  const token = model && readTokenPool().find(t => t.id === model.tokenId)
+  return model && token ? { model, token, thinkingLevel: thread.lastThinkingLevel ?? 'off' } : undefined
+}
+
+function routingFor(mode: RoutingMode): RoutingPool | undefined {
+  if (mode !== 'auto' && mode !== 'brain-collab') return
+  const { preferredBrainModelId, preferredBrainTokenId, helperModelId } = state.settings
+  return {
+    mode, models: cachedModels, tokensPool: readTokenPool(), catalog: cachedPricing,
+    preferredBrainModelId: preferredBrainModelId || undefined,
+    preferredBrainTokenId: preferredBrainTokenId || undefined,
+    preferredHelperModelId: helperModelId || undefined,
+  }
+}
+
+const changingThreads = new Set<string>()
+
+function requireOpenThread(threadId: string) {
+  if (changingThreads.has(threadId)) throw new Error('正在整理会话')
+  return resolveThreadAndCwd(threadId)
 }
 
 function resolveThreadAndCwd(threadId: string): { thread: ThreadSummary; cwd: string } {
   const thread = state.threads.find((t) => t.id === threadId)
   if (!thread) throw new Error('未找到目标会话')
   const project = state.projects.find((p) => p.id === thread.projectId)
-  const cwd = project?.path && existsSync(project.path) ? project.path : testHome || homedir()
-  return { thread, cwd }
+  if (!project?.path) throw new Error('未找到会话所属项目')
+  return { thread, cwd: project.path }
 }
 
 function ensureDefaultProjectAndThread(): void {
@@ -330,8 +354,9 @@ function ensureDefaultProjectAndThread(): void {
       state.upsertThread({ ...thread, title: '新会话' })
     }
   }
-  if (state.projects.length === 0) {
-    const defaultPath = testHome ? join(testHome, 'workspace') : process.cwd()
+  const restoring = state.needsRecovery && state.threads.length === 0
+  const defaultPath = testHome ? join(testHome, 'workspace') : app.isPackaged ? join(app.getPath('userData'), 'workspace') : process.cwd()
+  if (state.projects.length === 0 || restoring) {
     mkdirSync(defaultPath, { recursive: true })
     const project: ProjectInfo = {
       id: `proj_${randomUUID().slice(0, 8)}`,
@@ -342,7 +367,7 @@ function ensureDefaultProjectAndThread(): void {
     state.upsertProject(project)
   }
   if (state.threads.length === 0) {
-    const project = state.projects[0]!
+    const project = restoring ? state.projects.find(p => p.path === defaultPath)! : state.projects[0]!
     const id = `th_${randomUUID().slice(0, 8)}`
     const sessionPath = join(app.getPath('userData'), 'sessions', `${id}.jsonl`)
     const thread: ThreadSummary = {
@@ -360,14 +385,11 @@ function ensureDefaultProjectAndThread(): void {
 
 async function buildBootstrap(): Promise<BootstrapPayload> {
   ensureDefaultProjectAndThread()
-  const activeId = state.activeThreadId ?? state.threads[0]?.id ?? null
-  let activeSnapshot: ThreadSnapshot | null = null
-  let activeCwd: string | undefined
-  if (activeId) {
-    const resolved = resolveThreadAndCwd(activeId)
-    activeCwd = resolved.cwd
-    activeSnapshot = await worker.call<ThreadSnapshot>('load-thread', resolved)
-  }
+  const activeId = state.activeThreadId
+  const current = activeId ? resolveThreadAndCwd(activeId) : null
+  const activity = current ? await worker.call<Pick<BootstrapPayload, 'activeSnapshot' | 'runningThreads' | 'awaitingApproval'>>(
+    'load-workbench', current,
+  ) : { activeSnapshot: null, runningThreads: [], awaitingApproval: [] }
   const helperModel = selectCheapHelperModel(
     cachedModels,
     cachedPricing,
@@ -386,12 +408,15 @@ async function buildBootstrap(): Promise<BootstrapPayload> {
     poolTopology: currentPoolTopology(),
     projects: state.projects,
     threads: state.threads,
+    archivedThreads: state.archivedThreads,
     activeThreadId: activeId,
-    activeSnapshot,
+    ...activity,
     globalMemories: cachedGlobalMemories,
+    memoryError,
+    recoveryNotice: state.recoveryNotice,
     settings: state.settings,
     pets: petService.listPets(),
-    skills: skillService.listSkills(activeCwd, state.settings.disabledSkillIds),
+    skills: skillService.listSkills(current?.cwd, state.settings.disabledSkillIds),
   }
 }
 
@@ -690,6 +715,7 @@ function registerIpc(): void {
       selectedPath = picked.filePaths[0]
     }
     mkdirSync(selectedPath, { recursive: true })
+    selectedPath = realpathSync(selectedPath)
     const project: ProjectInfo = {
       id: `proj_${randomUUID().slice(0, 8)}`,
       name: basename(selectedPath) || selectedPath,
@@ -702,7 +728,7 @@ function registerIpc(): void {
 
   handle('threads:create', async (_e, projectId, title) => {
     const pid = String(projectId ?? state.projects[0]?.id ?? '')
-    const project = state.projects.find((p) => p.id === pid) ?? state.projects[0]
+    const project = state.projects.find((p) => p.id === pid)
     if (!project) throw new Error('请先添加工作区')
     const id = `th_${randomUUID().slice(0, 8)}`
     const sessionPath = join(app.getPath('userData'), 'sessions', `${id}.jsonl`)
@@ -720,26 +746,54 @@ function registerIpc(): void {
     return { thread, snapshot }
   })
 
+  handle('threads:get', async (_e, threadId) =>
+    worker.call<ThreadSnapshot>('load-thread', resolveThreadAndCwd(String(threadId))),
+  )
+
   handle('threads:select', async (_e, threadId) => {
-    const { thread, cwd } = resolveThreadAndCwd(String(threadId))
+    const { thread, cwd } = requireOpenThread(String(threadId))
     state.setActiveThread(thread.id)
     return worker.call<ThreadSnapshot>('load-thread', { thread, cwd })
   })
 
+  handle('threads:archive', async (_e, threadId, archived) => {
+    const id = String(threadId)
+    if (typeof archived !== 'boolean' || changingThreads.has(id)) throw new Error('正在整理会话')
+    changingThreads.add(id)
+    try {
+      if (archived && state.threads.some(t => t.id === id)) await worker.call('close-thread', { threadId: id })
+      state.setThreadArchived(id, archived)
+    } finally {
+      changingThreads.delete(id)
+    }
+    return buildBootstrap()
+  })
+
   handle('threads:delete', async (_e, threadId) => {
     const id = String(threadId)
-    const thread = state.threads.find((t) => t.id === id)
-    if (thread && existsSync(thread.sessionPath)) {
-      rmSync(thread.sessionPath, { force: true })
+    const thread = state.archivedThreads.find(t => t.id === id)
+    if (!thread || changingThreads.has(id)) throw new Error('请先归档会话')
+    changingThreads.add(id)
+    try {
+      if (!mainWindow) throw new Error('无法打开确认窗口')
+      const result = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', message: '移到系统回收站？',
+        detail: '会话、附件和日志一起移走。已保存的记忆保留。',
+        buttons: ['取消', '移走会话'], cancelId: 0, defaultId: 0,
+      })
+      if (result.response === 1) {
+        await trashArchivedThread(app.getPath('userData'), thread, path => shell.trashItem(path))
+        state.deleteThread(id)
+      }
+    } finally {
+      changingThreads.delete(id)
     }
-    attachmentService.cleanupThread(id)
-    state.deleteThread(id)
     return buildBootstrap()
   })
 
   handle('agent:send', async (_e, raw) => {
     const input = raw as SendPromptInput
-    const { thread, cwd } = resolveThreadAndCwd(input.threadId)
+    const { thread, cwd } = requireOpenThread(input.threadId)
     const binding = resolveBinding(input.modelId, input.tokenId, input.thinkingLevel)
     const attachments = Array.isArray(input.attachments) ? input.attachments : []
     const rawInvokedSkills = Array.isArray(input.invokedSkills)
@@ -762,45 +816,36 @@ function registerIpc(): void {
             ? `/${invokedSkills[0]!.command}`.slice(0, 32)
             : `附件：${attachments[0]!.name}`.slice(0, 32)
         : thread.title
-    const updatedThread: ThreadSummary = {
-      ...thread,
-      title: nextTitle,
-      updatedAt: new Date().toISOString(),
-      lastModelId: binding.model.id,
-      lastVendor: binding.model.vendor,
-      lastTokenLabel: binding.token.label,
-      messageCount: thread.messageCount + 1,
+    if (!trimmedText && !attachments.length && !invokedSkills.length) throw new Error('请输入任务')
+    const routingMode = input.routingMode ?? thread.selection?.routingMode ?? state.settings.routingMode
+    const selection = {
+      modelId: binding.model.id, tokenId: binding.token.id, thinkingLevel: binding.thinkingLevel, routingMode,
     }
-    state.upsertThread(updatedThread)
-    const routingMode: RoutingMode = input.routingMode ?? state.settings.routingMode ?? 'manual'
     await worker.call('send-prompt', {
-      thread: updatedThread,
-      cwd,
-      text: input.text,
-      attachments,
-      skillEntries,
-      invokedSkills,
-      binding,
-      routing:
-        routingMode !== 'manual'
-          ? {
-              mode: routingMode,
-              models: cachedModels,
-              tokensPool: readTokenPool(),
-              catalog: cachedPricing,
-              preferredBrainModelId: state.settings.preferredBrainModelId || undefined,
-              preferredBrainTokenId: state.settings.preferredBrainTokenId || undefined,
-              preferredHelperModelId: state.settings.helperModelId || undefined,
-            }
-          : undefined,
+      thread, cwd, text: trimmedText, attachments, skillEntries, invokedSkills, binding,
+      previousBinding: previousBinding(thread), routing: routingFor(routingMode),
     })
+    const updated = {
+      ...resolveThreadAndCwd(thread.id).thread, title: nextTitle, updatedAt: new Date().toISOString(),
+      messageCount: thread.messageCount + 1, selection,
+    }
+    state.upsertThread(updated)
+    return updated
   })
 
   handle('agent:continue', async (_e, raw) => {
     const input = raw as Omit<SendPromptInput, 'text'>
-    const { thread, cwd } = resolveThreadAndCwd(input.threadId)
-    const binding = resolveBinding(input.modelId, input.tokenId, input.thinkingLevel)
-    await worker.call('continue-thread', { thread, cwd, binding })
+    const { thread, cwd } = requireOpenThread(input.threadId)
+    const previous = previousBinding(thread)
+    const mode = input.routingMode ?? thread.selection?.routingMode ?? 'manual'
+    const binding = mode !== 'manual' && previous ? previous :
+      resolveBinding(input.modelId, input.tokenId, input.thinkingLevel)
+    const skillEntries = skillService.resolveEntriesByIds(
+      (input.invokedSkills ?? []).map(s => s.id), cwd, state.settings.disabledSkillIds,
+    )
+    await worker.call('continue-thread', {
+      thread, cwd, binding, previousBinding: previous, routing: routingFor(mode), skillEntries,
+    })
   })
 
   handle('agent:abort', async (_e, threadId) => {
@@ -809,26 +854,31 @@ function registerIpc(): void {
 
   handle('agent:switch-model', async (_e, raw) => {
     const input = raw as SwitchModelInput
-    const { thread, cwd } = resolveThreadAndCwd(input.threadId)
+    const { thread, cwd } = requireOpenThread(input.threadId)
     const binding = resolveBinding(input.modelId, input.tokenId, input.thinkingLevel)
+    const routingMode = input.routingMode ?? 'manual'
+    const result = await worker.call<{ coldCacheEstimatedTokens: number }>('switch-model', {
+      thread, cwd, binding, previousBinding: previousBinding(thread), modeOnly: routingMode !== 'manual',
+    })
     state.upsertThread({
       ...thread,
-      updatedAt: new Date().toISOString(),
-      lastModelId: binding.model.id,
-      lastVendor: binding.model.vendor,
-      lastTokenLabel: binding.token.label,
+      selection: { modelId: binding.model.id, tokenId: binding.token.id, thinkingLevel: binding.thinkingLevel, routingMode },
+      ...(routingMode !== 'manual' ? {} : {
+        lastModelId: binding.model.id, lastTokenId: binding.token.id, lastVendor: binding.model.vendor,
+        lastTokenLabel: binding.token.label, lastThinkingLevel: binding.thinkingLevel,
+      }),
     })
-    return worker.call<{ coldCacheEstimatedTokens: number }>('switch-model', { thread, cwd, binding })
+    return result
   })
 
   handle('agent:compact', async (_e, threadId) => {
-    const { thread, cwd } = resolveThreadAndCwd(String(threadId))
-    const helper = selectCheapHelperModel(cachedModels, cachedPricing, state.settings.helperModelId || undefined)
-    let helperBinding: ActiveModelBinding | undefined
-    if (helper) {
-      const token = readTokenPool().find((t) => t.id === helper.tokenId)
-      if (token) helperBinding = { model: helper, token, thinkingLevel: 'off' }
-    }
+    const { thread, cwd } = requireOpenThread(String(threadId))
+    const manual = (thread.selection?.routingMode ?? state.settings.routingMode) === 'manual'
+    const { modelId, tokenId } = thread.selection ?? { modelId: thread.lastModelId, tokenId: thread.lastTokenId }
+    const helper = manual
+      ? cachedModels.find(m => m.id === modelId && m.tokenId === tokenId)
+      : selectCheapHelperModel(cachedModels, cachedPricing, state.settings.helperModelId || undefined)
+    const helperBinding = helper && resolveBinding(helper.id, helper.tokenId, 'off')
     return worker.call<CompactThreadResult>('compact-thread', { thread, cwd, helperBinding })
   })
 
@@ -856,11 +906,8 @@ function registerIpc(): void {
 
   handle('agent:estimate-cost', async (_e, raw) => {
     const input = raw as EstimateCostInput
-    const { thread, cwd } = resolveThreadAndCwd(input.threadId)
-    const targetModel =
-      cachedModels.find((m) => m.id === input.modelId && m.tokenId === input.tokenId) ??
-      cachedModels.find((m) => m.id === input.modelId) ??
-      cachedModels[0]
+    const { thread, cwd } = requireOpenThread(input.threadId)
+    const targetModel = cachedModels.find(m => m.id === input.modelId && m.tokenId === input.tokenId)
     if (!targetModel) throw new Error('暂无可用模型')
     const helperModel = selectCheapHelperModel(
       cachedModels,
@@ -877,6 +924,8 @@ function registerIpc(): void {
       draftText: input.draftText,
       draftAttachments: Array.isArray(input.attachments) ? input.attachments : [],
       extraSystemTokens,
+      routing: routingFor(input.routingMode ?? thread.selection?.routingMode ?? state.settings.routingMode),
+      invokedSkills: activeSkills.map(skill => toSkillInvocationRef(skill, 'manual')),
       targetModel,
       catalog: cachedPricing,
       allModels: cachedModels,
@@ -895,12 +944,15 @@ function registerIpc(): void {
   })
 
   handle('memory:update-working', async (_e, threadId, memory) => {
-    const { thread, cwd } = resolveThreadAndCwd(String(threadId))
+    const { thread, cwd } = requireOpenThread(String(threadId))
     return worker.call<WorkingMemory>('update-working-memory', { thread, cwd, memory })
   })
 
   handle('memory:add-global', async (_e, input) => {
-    cachedGlobalMemories = await worker.call<GlobalMemoryItem[]>('memory-add', input as Record<string, unknown>)
+    const { scope, content, threadId } = input as { scope: string; content: string; threadId?: string }
+    if (scope !== 'project' && scope !== 'global') throw new Error('请选择记忆范围')
+    const projectPath = scope === 'project' ? resolveThreadAndCwd(threadId ?? '').cwd : undefined
+    cachedGlobalMemories = await worker.call<GlobalMemoryItem[]>('memory-add', { scope, content, threadId, projectPath })
     return cachedGlobalMemories
   })
 
@@ -919,14 +971,32 @@ function registerIpc(): void {
     return cachedGlobalMemories
   })
 
+  handle('memory:restore-global', async (_e, id) => {
+    cachedGlobalMemories = await worker.call<GlobalMemoryItem[]>('memory-restore', { id })
+    return cachedGlobalMemories
+  })
+
+  let settingsQueue = Promise.resolve()
   handle('settings:update', async (_e, partial) => {
-    const next = state.updateSettings(partial as Partial<AppSettings>)
-    await worker.call('configure', {
-      userDataDir: app.getPath('userData'),
-      approvalMode: next.approvalMode,
-      globalMemoryMode: next.globalMemoryMode,
+    const update = settingsQueue.then(async () => {
+      const previous = state.settings
+      const next = state.updateSettings(partial as Partial<AppSettings>)
+      if (next.approvalMode !== previous.approvalMode || next.globalMemoryMode !== previous.globalMemoryMode) {
+        try {
+          await worker.call('configure', {
+            userDataDir: app.getPath('userData'),
+            approvalMode: next.approvalMode,
+            globalMemoryMode: next.globalMemoryMode,
+          })
+        } catch (error) {
+          state.updateSettings({ ...previous, userAvatarDataUrl: state.settings.userAvatarDataUrl })
+          throw error
+        }
+      }
+      return state.settings
     })
-    return next
+    settingsQueue = update.then(() => undefined, () => undefined)
+    return update
   })
 
   handle('pets:list', () => petService.listPets())
@@ -949,27 +1019,23 @@ function registerIpc(): void {
   handle('account:clear-avatar', () => state.updateSettings({ userAvatarDataUrl: '' }))
 
   handle('attachments:pick', async (_e, threadId) => {
-    const { thread } = resolveThreadAndCwd(String(threadId))
+    const { thread } = requireOpenThread(String(threadId))
     return attachmentService.pickAttachments(thread.id, mainWindow)
   })
 
   handle('attachments:ingest-paths', async (_e, threadId, paths) => {
-    const { thread } = resolveThreadAndCwd(String(threadId))
+    const { thread } = requireOpenThread(String(threadId))
     return attachmentService.ingestPaths(thread.id, Array.isArray(paths) ? paths.map(String) : [])
   })
 
   handle('attachments:ingest-buffer', async (_e, threadId, input) => {
-    const { thread } = resolveThreadAndCwd(String(threadId))
+    const { thread } = requireOpenThread(String(threadId))
     return attachmentService.ingestBuffer(thread.id, input as IngestBufferInput)
   })
 
   if (isDevSandbox) {
     handle('debug:crash-worker', async () => {
       await worker.call('debug-crash')
-    })
-    handle('debug:seed-long-thread', async (_e, threadId, rounds) => {
-      const { thread, cwd } = resolveThreadAndCwd(String(threadId))
-      return worker.call<ThreadSnapshot>('debug-seed-long-thread', { thread, cwd, rounds })
     })
   }
 }
@@ -978,8 +1044,8 @@ function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 960,
-    minHeight: 700,
+    minWidth: 360,
+    minHeight: 560,
     show: false,
     title: APP_NAME,
     backgroundColor: '#ffffff',
@@ -1085,11 +1151,27 @@ if (gotLock) {
 
     const workerScript = join(__dirname, 'worker.js')
     worker = new AgentWorkerHost(workerScript, {
-      onAgentEvent: (env) => send('worker:event', env),
+      onConfigured: data => {
+        cachedGlobalMemories = data.globalMemories
+        memoryError = data.memoryError
+        send('memory:global-changed', { globalMemories: cachedGlobalMemories, memoryError })
+      },
+      onAgentEvent: env => {
+        const event = env.event
+        if (event.type === 'turn_start') {
+          const th = state.threads.find(t => t.id === env.threadId)
+          if (th && (th.lastModelId !== event.model || th.lastTokenId !== event.tokenId ||
+            th.lastThinkingLevel !== event.thinkingLevel)) {
+            state.upsertThread({ ...th, lastModelId: event.model, lastTokenId: event.tokenId,
+              lastVendor: event.vendor, lastTokenLabel: event.tokenLabel, lastThinkingLevel: event.thinkingLevel })
+          }
+        }
+        send('worker:event', env)
+      },
       onApprovalRequest: (req) => send('worker:approval', req),
       onGlobalMemoryChanged: (items) => {
         cachedGlobalMemories = items
-        send('memory:global-changed', items)
+        send('memory:global-changed', { globalMemories: items, memoryError })
       },
       onStatus: (status) => send('worker:status', status),
     })
@@ -1099,7 +1181,8 @@ if (gotLock) {
       approvalMode: state.settings.approvalMode,
       globalMemoryMode: state.settings.globalMemoryMode,
     })
-    cachedGlobalMemories = await worker.call<GlobalMemoryItem[]>('memory-list')
+
+    if (state.needsRecovery) state.recover(await worker.call<RecoveredIndex>('recover-index'))
 
     if (readTokenPool().length > 0) {
       await refreshPoolModelsAndPricing().catch(() => undefined)

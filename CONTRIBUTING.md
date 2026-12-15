@@ -18,8 +18,12 @@
 bun install
 bun run typecheck   # TypeScript 全仓零报错
 bun run test        # Vitest 单元与契约测试
-bun run exp:e6      # 异构多令牌智能路由定量对照实验
+bun run exp:e6      # 按参考价模拟路由成本
+bun run exp:e7      # 对照长日志与普通任务
+bun run exp:e8      # 核对直答、委派、验收和摘要
 bun run dev         # 启动桌面开发环境
 ```
 
-所有 PR 需确保 GitHub Actions CI（`typecheck` + `test`）全绿，并附上最小必要修改说明与测试验证结果。
+提交前请运行类型检查、单元测试和 E6 至 E8 本地实验。E6 会更新费用模拟报告，结果变化时请解释原因并提交报告。涉及界面或会话恢复时，请在隔离工作区运行 `bun run test:e2e`。
+
+E9 会产生实际费用，默认关闭，详见[实测记录](./docs/live-validation.md)。敏感信息和原始请求不得进入仓库或 CI。

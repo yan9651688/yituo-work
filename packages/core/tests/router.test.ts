@@ -7,6 +7,8 @@ import {
   computeModelPoolTopology,
   createFallbackPricingCatalog,
   routeTurnLocal,
+  inferModelDescriptor,
+  selectCheapHelperModel,
   routeTurnSmart,
   SessionStore,
   TokenCircuitBreaker,
@@ -61,7 +63,7 @@ function makeModel(
   }
 }
 
-describe('v1.1 异构多令牌智能大脑路由与熔断器', () => {
+describe('异构多令牌智能路由与熔断器', () => {
   const catalog: PricingCatalog = {
     ...createFallbackPricingCatalog(),
     groupRatios: { default: 1.0, discount: 0.5, premium: 2.0 },
@@ -74,6 +76,22 @@ describe('v1.1 异构多令牌智能大脑路由与熔断器', () => {
     makeModel('deepseek-v4.1', 'deepseek', 'tok-ds', 'default', false),
     makeModel('deepseek-v4.1-flash', 'deepseek', 'tok-ds', 'default', false),
   ]
+
+  it('同名快模选低倍率连接，显式的模型偏好不受发现顺序影响', () => {
+    const premium = makeModel('deepseek-v4.1-flash', 'deepseek', 'tok-1', 'premium')
+    const discount = makeModel('deepseek-v4.1-flash', 'deepseek', 'tok-2', 'discount')
+    expect(selectCheapHelperModel([premium, discount], catalog)?.tokenId).toBe('tok-2')
+    expect(selectCheapHelperModel([pool[0]!, pool[1]!, discount], catalog, 'claude-fable-5')?.tokenId).toBe('tok-discount')
+  })
+
+  it('发现中剔除仅生图、向量、重排和音频模型，保留图文对话模型', () => {
+    const token: TokenPoolEntry = { id: 'x', label: 'test', group: 'default', source: 'manual',
+      apiKey: 'dummy-test-value', baseUrl: 'http://localhost/v1' }
+    for (const id of ['gpt-image-2.5-sunburst', 'text-embedding-3-large', 'bge-reranker-v2', 'whisper-1', 'tts-1-hd']) {
+      expect(inferModelDescriptor({ id }, token)).toBeNull()
+    }
+    expect(inferModelDescriptor({ id: 'gpt-6.3-astra' }, token)?.supportsVision).toBe(true)
+  })
 
   it('从多令牌池自动推选顶级大脑（同模型优先选分组折扣更低令牌）、主力执行与反射分流', () => {
     const topo = computeModelPoolTopology(pool, catalog)
@@ -100,6 +118,57 @@ describe('v1.1 异构多令牌智能大脑路由与熔断器', () => {
     // 冷却 5 分钟后自动半开恢复
     now += 5 * 60_000 + 1
     expect(cb.isOpen('tok-discount')).toBe(false)
+  })
+
+  it.each(['auto', 'brain-collab'] as const)('%s 不因排除主模型而把普通任务或规划交给更贵的候选', mode => {
+    const main = makeModel('claude-sonnet-4-6', 'claude', 'sonnet')
+    const other = makeModel('claude-opus-4', 'claude', 'opus')
+    for (const draftText of ['统计本周成交记录', '重构导出模块']) {
+      const { decision } = routeTurnLocal({
+        mode, models: [main, other], catalog, history: [], draftText, preferredBrainModelId: main.id,
+        currentModel: main, currentThinking: 'medium',
+      })
+      expect(decision.targetModel).toBe(main)
+      expect(decision.useArchitectHandoff).toBe(false)
+    }
+  })
+
+  it('高倍率快模不能抢走更低报价的短任务', () => {
+    const fast = makeModel('deepseek-v4.1-flash', 'deepseek', 'vip', 'vip')
+    const normal = makeModel('deepseek-v4.1', 'deepseek', 'regular')
+    const tariff = { ...catalog, groupRatios: { default: 1, vip: 20 } }
+    expect(selectCheapHelperModel([fast, normal], tariff)).toBe(normal)
+    const { decision } = routeTurnLocal({
+      mode: 'auto', models: [fast, normal], catalog: tariff, history: [], draftText: '翻译这句话',
+      currentModel: normal, currentThinking: 'off',
+    })
+    expect(decision.targetModel).toBe(normal)
+  })
+
+  it('报价相近时把规划开销计入委派判断，主模型直接完成更省的任务', () => {
+    const main = makeModel('claude-sonnet-4-6', 'claude', 'main')
+    const worker = makeModel('claude-sonnet-4-5', 'claude', 'sub', 'discount')
+    const { decision } = routeTurnLocal({
+      mode: 'brain-collab', models: [main, worker], catalog: { ...catalog, groupRatios: { default: 1, discount: 0.98 } },
+      history: [], currentModel: main, preferredBrainModelId: main.id, currentThinking: 'off',
+      draftText: '核查表格',
+    })
+    expect(decision.useArchitectHandoff).toBe(false)
+    expect(decision.targetModel).toBe(main)
+  })
+
+  it('自动模式的长追问附小文档仍比较原连接的缓存成本', () => {
+    const main = makeModel('gpt-5.4', 'codex', 'first')
+    const worker = makeModel('claude-sonnet-4-6', 'claude', 'second', 'lower')
+    const { decision } = routeTurnLocal({
+      mode: 'auto', models: [main, worker], catalog: { ...catalog, groupRatios: { default: 1, lower: 0.6 } },
+      history: [{ role: 'user', content: '明细记录'.repeat(10500), timestamp: 1 }],
+      currentModel: main, currentThinking: 'off', lastAssistantModel: { vendor: main.vendor, modelId: main.id, tokenId: main.tokenId },
+      draftText: '继续核对金额。'.repeat(30),
+      attachments: [{ id: 'a', kind: 'text', name: 'bill.csv', mimeType: 'text/csv', sizeBytes: 27, diskPath: 'bill.csv', estimatedTokens: 16 }],
+    })
+    expect(decision.targetModel).toBe(main)
+    expect(decision.strategy).toBe('l0-cache-sticky')
   })
 
   it('带图片附件硬约束强制路由到视觉模型，绝不误发无视觉 DeepSeek', () => {
@@ -181,7 +250,6 @@ describe('v1.1 异构多令牌智能大脑路由与熔断器', () => {
       baseUrl: 'https://www.yituohub.si/v1',
     }
 
-    const brainBinding: ActiveModelBinding = { model: brainModel, token: brainToken, thinkingLevel: 'high' }
     const workerBinding: ActiveModelBinding = { model: workerModel, token: workerToken, thinkingLevel: 'medium' }
 
     let callCount = 0
@@ -208,7 +276,7 @@ describe('v1.1 异构多令牌智能大脑路由与熔断器', () => {
             },
           })}\n\n`,
           `event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}\n\n`,
-          `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '1) 目标：重构路由模块 2) 文件：src/router.ts 3) 验收：bun test' } })}\n\n`,
+          `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify({ executor: 'worker', plan: '重构路由模块，核查缓存与冷却逻辑。', access: 'workspace', verify: 'none', maxTurns: 4 }) } })}\n\n`,
           `event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}\n\n`,
           `event: message_delta\ndata: ${JSON.stringify({
             type: 'message_delta',
@@ -322,9 +390,7 @@ describe('v1.1 异构多令牌智能大脑路由与熔断器', () => {
 
     expect(decision.useArchitectHandoff).toBe(true)
     const run = await engine.prompt('重构跨文件路由状态机', undefined, {
-      routeDecision: decision,
-      architectBinding: brainBinding,
-      escalationBinding: brainBinding,
+      routing: { mode: 'brain-collab', models: [brainModel, workerModel], tokensPool: [brainToken, workerToken], catalog },
     })
 
     expect(run.stopReason).toBe('stop')

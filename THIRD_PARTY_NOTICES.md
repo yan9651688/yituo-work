@@ -15,3 +15,7 @@ This repository incorporates or adapts open-source software under permissive lic
 
 3. **Electron / React / Tailwind CSS / Zustand / diff**
    - Respective MIT licenses via npm/Bun dependencies declared in `package.json`.
+
+## Design acknowledgments
+
+YDATA YOLO (MIT, Copyright © 2026 YDATA / yan9651688) informed the task handoff, duplicate read handling and live evaluation design. Work implements these features independently.

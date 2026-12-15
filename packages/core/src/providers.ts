@@ -27,7 +27,7 @@ import type {
   StopReason as PiStopReason,
   Tool as PiTool,
 } from '@earendil-works/pi-ai'
-import { canonicalMessageToPiMessage } from './transform'
+import { canonicalMessageToPiMessage, transformMessages } from './transform'
 import {
   emptyUsage,
   type ActiveModelBinding,
@@ -51,6 +51,7 @@ export interface StreamModelOptions {
   messages: readonly CanonicalMessage[]
   tools: readonly ToolDefinition[]
   signal?: AbortSignal
+  maxOutputTokens?: number
   promptCacheKey?: string
   /** 是否显式注入提示词缓存断点（Claude cache_control / OpenAI prompt_cache_key） */
   enablePromptCache?: boolean
@@ -139,6 +140,8 @@ export function inferModelDescriptor(
   if (lower.includes('gemini') || lower.includes('gemma') || lower.includes('imagen') || owner.includes('gemini')) {
     return null
   }
+
+  if (/^(?:gpt-image|dall-e|text-embedding|whisper|tts|bge-reranker)(?:-|$)/.test(lower)) return null
 
   let vendor: Vendor
   let protocol: WireProtocol = 'openai-chat'
@@ -249,32 +252,11 @@ function toPiTools(tools: readonly ToolDefinition[]): PiTool[] {
 function buildPiTranscriptContext(
   messages: readonly CanonicalMessage[],
   tools: readonly ToolDefinition[],
+  binding: ActiveModelBinding,
 ) {
-  // 清理明显悬空的 toolResult（例如历史中紧跟在 error/aborted assistant 之后的残留）
-  const sanitized: CanonicalMessage[] = []
-  let activeCallIds: Set<string> | null = null
-  for (const msg of messages) {
-    if (msg.role === 'assistant') {
-      if (msg.stopReason === 'error' || msg.stopReason === 'aborted') {
-        activeCallIds = null
-      } else {
-        const calls = msg.content.filter((b): b is ToolCallBlock => b.type === 'toolCall')
-        activeCallIds = calls.length > 0 ? new Set(calls.map((c) => c.id)) : null
-      }
-      sanitized.push(msg)
-    } else if (msg.role === 'toolResult') {
-      if (activeCallIds && activeCallIds.has(msg.toolCallId)) {
-        activeCallIds.delete(msg.toolCallId)
-        sanitized.push(msg)
-      }
-    } else if (msg.role === 'user') {
-      activeCallIds = null
-      sanitized.push(msg)
-    } else {
-      sanitized.push(msg)
-    }
-  }
-
+  const sanitized = transformMessages(messages, {
+    targetModel: binding.model, targetProtocol: binding.protocolOverride ?? binding.model.protocol,
+  })
   const piContext: PiContext = {
     messages: sanitized.map(canonicalMessageToPiMessage),
     tools: tools.length > 0 ? toPiTools(tools) : undefined,
@@ -295,6 +277,8 @@ function mapPiStopReason(reason: PiStopReason, aborted?: boolean): StopReason {
       return 'stop'
   }
 }
+
+export const EMPTY_MODEL_RESPONSE = '模型未返回内容，请重试或切换模型'
 
 function piAssistantToCanonical(
   piMsg: PiAssistantMessage,
@@ -338,9 +322,11 @@ function piAssistantToCanonical(
   }
 
   let stopReason = mapPiStopReason(piMsg.stopReason, aborted)
-  if (stopReason === 'stop' && content.some((b) => b.type === 'toolCall')) {
-    stopReason = 'toolUse'
-  }
+  const hasTool = content.some(b => b.type === 'toolCall')
+  if (stopReason === 'stop' && hasTool) stopReason = 'toolUse'
+  const empty = (stopReason === 'stop' || stopReason === 'toolUse') && !hasTool &&
+    !content.some(b => b.type === 'text' && b.text.trim())
+  if (empty) stopReason = 'error'
 
   return {
     role: 'assistant',
@@ -353,7 +339,7 @@ function piAssistantToCanonical(
     thinkingLevel: binding.thinkingLevel,
     usage,
     stopReason,
-    errorMessage: piMsg.errorMessage,
+    errorMessage: piMsg.errorMessage || (empty ? EMPTY_MODEL_RESPONSE : undefined),
     timestamp: piMsg.timestamp || Date.now(),
   }
 }
@@ -563,7 +549,7 @@ async function streamOpenAIResponses(opts: StreamModelOptions): Promise<StreamMo
     },
   }
 
-  const context = buildPiTranscriptContext(opts.messages, tools)
+  const context = buildPiTranscriptContext(opts.messages, tools, binding)
   const effort = mapThinkingToResponsesEffort(binding.thinkingLevel)
   const enableCache = opts.enablePromptCache !== false
 
@@ -629,8 +615,8 @@ async function streamAnthropicMessages(opts: StreamModelOptions): Promise<Stream
   const endpoint = `${origin}/v1/messages`
   const transport = createInstrumentedTransport(opts.fetchImpl)
 
-  const budget = mapThinkingToAnthropicBudget(binding.thinkingLevel)
-  const maxTokens = Math.max(4096, budget > 0 ? budget + 4096 : 4096)
+  const budget = opts.maxOutputTokens ? 0 : mapThinkingToAnthropicBudget(binding.thinkingLevel)
+  const maxTokens = opts.maxOutputTokens ?? budget + 4096
   const enableCache = opts.enablePromptCache !== false
 
   const piModel: PiModel<'anthropic-messages'> = {
@@ -653,7 +639,7 @@ async function streamAnthropicMessages(opts: StreamModelOptions): Promise<Stream
     },
   }
 
-  const context = buildPiTranscriptContext(opts.messages, tools)
+  const context = buildPiTranscriptContext(opts.messages, tools, binding)
 
   const piStream = streamAnthropicMessagesPi(piModel, context, {
     apiKey: binding.token.apiKey,
@@ -749,7 +735,7 @@ async function streamChatCompletions(
         },
   }
 
-  const context = buildPiTranscriptContext(opts.messages, tools)
+  const context = buildPiTranscriptContext(opts.messages, tools, binding)
   const reasoningEffort = mapThinkingToCompletionsEffort(binding.thinkingLevel, isDeepSeek)
   const enableCache = opts.enablePromptCache !== false
 
@@ -758,6 +744,7 @@ async function streamChatCompletions(
     signal,
     fetch: transport.fetch,
     maxRetries: 0,
+    maxTokens: opts.maxOutputTokens,
     reasoningEffort,
     cacheRetention: enableCache ? 'short' : 'none',
     sessionId: enableCache ? sanitizeSessionCacheKey(opts.promptCacheKey) : undefined,

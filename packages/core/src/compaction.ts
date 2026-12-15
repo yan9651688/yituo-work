@@ -14,6 +14,7 @@ import {
   type ActiveModelBinding,
   type CanonicalMessage,
   type CompactionProgressPayload,
+  type Usage,
 } from './types'
 
 export interface CutPointResult {
@@ -78,6 +79,10 @@ export function findCompactionCutPoint(
       cutIndex++
     }
   }
+  const keepUser = msgEntries.findLastIndex((entry, i) => i > 0 && i <= cutIndex && entry.message.role === 'user' && entry.message.intent !== 'steer')
+  const nextUser = msgEntries.findIndex((entry, i) => i >= cutIndex && entry.message.role === 'user' && entry.message.intent !== 'steer')
+  if (keepUser > 0) cutIndex = keepUser
+  else if (nextUser > 0) cutIndex = nextUser
   if (cutIndex >= msgEntries.length) return null
 
   const toSummarize = msgEntries.slice(0, cutIndex)
@@ -85,9 +90,9 @@ export function findCompactionCutPoint(
   if (toSummarize.length === 0 || keptEntries.length === 0) return null
 
   for (const entry of toSummarize) {
-    if (entry.message.role === 'toolResult') {
+    if (entry.message.role === 'toolResult' && !entry.message.isError) {
       const p = typeof entry.message.details?.path === 'string' ? entry.message.details.path : undefined
-      if (!p) continue
+      if (!p || entry.message.details?.changed === false) continue
       if (entry.message.toolName === 'read') prevReadFiles.add(p)
       if (entry.message.toolName === 'write' || entry.message.toolName === 'edit') {
         prevModifiedFiles.add(p)
@@ -105,7 +110,6 @@ export function findCompactionCutPoint(
   }
 }
 
-/** 构造离线/降级结构化摘要（不依赖外部 LLM 调用也可保证信息完整） */
 export function buildDeterministicSummary(cut: CutPointResult, previousSummary?: string): string {
   const userGoals: string[] = []
   const assistantNotes: string[] = []
@@ -137,10 +141,11 @@ export function buildDeterministicSummary(cut: CutPointResult, previousSummary?:
 
   const sections: string[] = []
   if (previousSummary) sections.push(`## 先前摘要\n${previousSummary.trim()}`)
-  if (userGoals.length > 0) sections.push(`## 用户目标与约束\n${userGoals.slice(-5).map((g) => `- ${g}`).join('\n')}`)
+  const goals = userGoals.length <= 5 ? userGoals : [userGoals[0]!, ...userGoals.slice(-4)]
+  if (goals.length > 0) sections.push(`## 用户目标与约束\n${goals.map((g) => `- ${g}`).join('\n')}`)
   if (assistantNotes.length > 0) sections.push(`## 关键结论与进展\n${assistantNotes.slice(-6).map((n) => `- ${n}`).join('\n')}`)
   if (toolEvents.length > 0) sections.push(`## 工具执行记录\n${toolEvents.slice(-8).map((t) => `- ${t}`).join('\n')}`)
-  return sections.join('\n\n')
+  return clipMiddle(sections.join('\n\n'), 4800, 0.3)
 }
 
 export const DEFAULT_COMPACTION_MAX_INPUT_CHARS = 48_000
@@ -148,6 +153,7 @@ const MAX_SINGLE_TOOL_RESULT_CHARS = 12_000
 const MAX_SINGLE_TOOL_ARGS_CHARS = 4_000
 
 function clipMiddle(text: string, maxChars: number, headRatio = 0.6): string {
+  if (maxChars < 48) return text.slice(0, Math.max(0, maxChars))
   if (text.length <= maxChars) return text
   const headLen = Math.max(0, Math.floor(maxChars * headRatio))
   const tailLen = Math.max(0, maxChars - headLen - 40)
@@ -228,8 +234,8 @@ export function serializeCompactionTranscript(
   const combined = `${headerText}${transcriptHeader}${fullBody}`
   if (combined.length <= maxChars) return combined
 
-  const remainingForBody = Math.max(2000, maxChars - headerText.length - transcriptHeader.length)
-  if (headerText.length + transcriptHeader.length >= maxChars) {
+  const remainingForBody = maxChars - headerText.length - transcriptHeader.length
+  if (remainingForBody < Math.min(2000, maxChars * 0.5)) {
     return clipMiddle(combined, maxChars, 0.35)
   }
   return `${headerText}${transcriptHeader}${clipMiddle(fullBody, remainingForBody, 0.35)}`
@@ -237,6 +243,7 @@ export function serializeCompactionTranscript(
 
 export interface ClientCompactOptions {
   session: SessionStore
+  trigger?: 'manual' | 'automatic'
   keepRecentTokens?: number
   /** 可选：使用模型生成高质量摘要；未传或失败时降级走确定性结构化摘要 */
   summarizerBinding?: ActiveModelBinding
@@ -334,6 +341,7 @@ export async function compactSessionClientPiDetailed(
   let summary: string | undefined
   let summarySource: 'llm' | 'deterministic' = 'deterministic'
   let summaryModel: string | undefined
+  let summaryUsage: Usage | undefined
 
   if (options.summarizerBinding) {
     const fullTranscript = serializeCompactionTranscript(
@@ -361,6 +369,7 @@ export async function compactSessionClientPiDetailed(
         binding: options.summarizerBinding,
         messages: promptMsgs,
         tools: [],
+        maxOutputTokens: 1400,
         enablePromptCache: false,
         fetchImpl: options.fetchImpl,
         signal: options.signal,
@@ -387,13 +396,14 @@ export async function compactSessionClientPiDetailed(
         emitProgress({ stage: 'cancelled', message: '已取消压缩' })
         return { status: 'cancelled', reason: '已取消压缩', entry: null }
       }
+      summaryUsage = out.message.usage
       const llmText = out.message.content
         .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
         .map((b) => b.text)
         .join('')
         .trim()
-      if (out.message.stopReason !== 'error' && out.message.stopReason !== 'aborted' && llmText) {
-        summary = llmText
+      if (out.message.stopReason === 'stop' && llmText) {
+        summary = clipMiddle(llmText, 4800)
         summarySource = 'llm'
         summaryModel = options.summarizerBinding.model.id
       }
@@ -430,6 +440,11 @@ export async function compactSessionClientPiDetailed(
     message: '正在写入压缩检查点',
   })
 
+  if (summaryUsage && options.summarizerBinding) {
+    const { model, token } = options.summarizerBinding
+    const kind = options.trigger === 'automatic' ? 'compaction' : 'manual_compaction'
+    options.session.appendUsage(kind, model.vendor, model.id, token.label, summaryUsage)
+  }
   const entry = options.session.appendCompaction({
     summary,
     firstKeptEntryId: cut.firstKeptEntryId,
@@ -438,6 +453,7 @@ export async function compactSessionClientPiDetailed(
     summarizedCount: cut.toSummarize.length,
     summarySource,
     ...(summaryModel ? { summaryModel } : {}),
+    summaryTokens: summaryUsage?.totalTokens,
     mode: 'client-pi',
     readFiles: cut.readFiles,
     modifiedFiles: cut.modifiedFiles,

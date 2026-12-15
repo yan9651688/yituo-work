@@ -10,11 +10,20 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+function planForRequest(serialized: string): string {
+  const plan = serialized.includes('审查导出规则')
+    ? '只读 export-policy.md，核对金额精度和取整规则。'
+    : '给出路由模块的验证方案，覆盖缓存与冷却逻辑。'
+  return JSON.stringify({ executor: 'worker', plan, access: 'read', verify: 'none', maxTurns: 4 })
+}
+
 export class MockYituoDesktopServer {
   private server?: Server
   private port = 0
   private deviceGrants = new Map<string, { appId: string; pollCount: number }>()
   private seq = 0
+  readonly requests: { model: string; body: Record<string, unknown> }[] = []
+  pausePlanner?: Promise<void>
 
   get origin(): string {
     return `http://127.0.0.1:${this.port}`
@@ -98,7 +107,7 @@ export class MockYituoDesktopServer {
           base_url: `${this.origin}/v1`,
           group: 'default',
           app_id: slot.appId,
-          user: { id: 101, username: 'wanghonglei', display_name: 'Root User' },
+          user: { id: 101, username: 'work-demo', display_name: 'Root User' },
         },
       })
       return
@@ -140,6 +149,10 @@ export class MockYituoDesktopServer {
         data: [
           { id: 'gpt-5.4', owned_by: 'codex', supported_endpoint_types: ['openai-response', 'openai-response-compact'] },
           { id: 'claude-sonnet-4-6', owned_by: 'claude', supported_endpoint_types: ['anthropic', 'openai'] },
+          ...(auth.includes('sk-e2e-mixed') ? [
+            { id: 'deepseek-v4.1', owned_by: 'deepseek', supported_endpoint_types: ['openai'] },
+            { id: 'deepseek-v4.1-flash', owned_by: 'deepseek', supported_endpoint_types: ['openai'] },
+          ] : []),
         ],
       })
       return
@@ -149,6 +162,11 @@ export class MockYituoDesktopServer {
     const body = JSON.parse(raw || '{}') as Record<string, unknown>
     const model = String(body.model ?? '')
     const serialized = raw
+    if (model) this.requests.push({ model, body })
+    if (this.pausePlanner && serialized.includes('规划大脑（Architect）')) {
+      await this.pausePlanner
+      if (res.destroyed) return
+    }
 
     if (url === '/v1/responses') {
       this.serveResponses(model, body, serialized, res)
@@ -196,8 +214,7 @@ export class MockYituoDesktopServer {
     }
     const idx = ++this.seq
     if (serialized.includes('规划大脑（Architect）')) {
-      const plan =
-        '1) 目标：重构跨文件路由状态机；2) 文件：packages/core/src/router.ts；3) 边界：热缓存亲和与令牌熔断；4) 验收：bun run test。'
+      const plan = planForRequest(serialized)
       emit('response.output_item.added', {
         output_index: 0,
         item: { type: 'message', id: `msg_plan_${idx}`, role: 'assistant', status: 'in_progress', content: [] },
@@ -344,8 +361,7 @@ export class MockYituoDesktopServer {
     }
     const idx = ++this.seq
     if (serialized.includes('规划大脑（Architect）')) {
-      const plan =
-        '1) 目标：重构跨文件路由状态机；2) 文件：packages/core/src/router.ts；3) 边界：热缓存亲和与令牌熔断；4) 验收：bun run test。'
+      const plan = planForRequest(serialized)
       emit('message_start', {
         message: {
           id: `msg_plan_${idx}`,
@@ -392,12 +408,12 @@ export class MockYituoDesktopServer {
           ? [
               '决定：Claude 接力复核 src/app.ts 改动无误，逻辑与 **易拓·Work** 工作记忆一致。',
               '',
-              '- 目录检查：`/Users/mac/Downloads` 权限正常',
+              '- 目录检查：`src/` 权限正常',
               '- 补丁校验：`multiply(a, b)` 已移除多余偏移',
               '',
               '```bash',
-              'ls ~/.config 2>/dev/null',
-              "env | grep -i -E 'model|api|base_url'",
+              'ls src 2>/dev/null',
+              'node --test',
               '```',
             ].join('\n')
           : `Claude (${model}) 已无缝承接上下文。`
@@ -407,7 +423,7 @@ export class MockYituoDesktopServer {
         id: `msg_ant_${idx}`,
         model,
         role: 'assistant',
-        usage: { input_tokens: 310, cache_read_input_tokens: 240, cache_creation_input_tokens: 0, output_tokens: 1 },
+        usage: { input_tokens: 310, cache_read_input_tokens: 240, cache_creation_input_tokens: 12, output_tokens: 1 },
       },
     })
     emit('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '' } })
@@ -419,7 +435,7 @@ export class MockYituoDesktopServer {
     emit('content_block_stop', { index: 1 })
     emit('message_delta', {
       delta: { stop_reason: 'end_turn' },
-      usage: { input_tokens: 310, cache_read_input_tokens: 240, cache_creation_input_tokens: 0, output_tokens: 64 },
+      usage: { input_tokens: 310, cache_read_input_tokens: 240, cache_creation_input_tokens: 12, output_tokens: 64 },
     })
     emit('message_stop', {})
     res.end()
@@ -512,9 +528,9 @@ export class MockYituoDesktopServer {
     // 上下文压缩流式摘要模拟（分片输出，验证过程卡、流式预览与方案 A 归档折叠）
     if (serialized.includes('你是编码工作台的上下文压缩器')) {
       const chunks = [
-        '## 目标\n完成 src/app.ts 缺陷修复与跨模型验证。\n\n',
-        '## 已拍板决策\n- 保留纯客户端结构化压缩并归档早期上下文。\n\n',
-        '## 已改动与已读文件\n- 已修改 `src/app.ts`\n\n## 当前进度与未解问题\n全部单测与终端验证已通过，可继续后续任务。',
+        '## 目标\n复核结算金额。\n\n',
+        '## 已拍板决策\n- 按四舍五入计算。\n\n',
+        '## 已改动与已读文件\n本段未涉及文件。\n\n## 当前进度与未解问题\n前 26 批已核对，继续复核剩余批次。',
       ]
       let cursor = 0
       const timer = setInterval(() => {
@@ -567,6 +583,17 @@ export class MockYituoDesktopServer {
         lastUserText = typeof msgs[i]?.content === 'string' ? (msgs[i]!.content as string) : JSON.stringify(msgs[i]?.content ?? '')
         break
       }
+    }
+
+    if (lastUserText.includes('审查导出规则') && lastMsg?.role === 'user') {
+      const item = { id: 'chatcmpl_' + idx, object: 'chat.completion.chunk', model }
+      const call = { index: 0, id: 'call_policy_' + idx, type: 'function',
+        function: { name: 'read', arguments: JSON.stringify({ path: 'export-policy.md' }) } }
+      emit({ ...item, choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [call] }, finish_reason: null }] })
+      emit({ ...item, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+        usage: { prompt_tokens: 382, completion_tokens: 24, total_tokens: 406 } })
+      res.end('data: [DONE]\n\n')
+      return
     }
 
     const alreadyRanBash = serialized.includes('verify-ok')
@@ -662,8 +689,10 @@ export class MockYituoDesktopServer {
     const hasReviewSkill = systemText.includes('command="/review"')
     const hasArchitectPlan = systemText.includes('<architect_plan>')
     const replyText =
-      hasArchitectPlan
-        ? `DeepSeek (${model}) 已承接大脑蓝图并落地执行完成，全部路由单测通过。`
+      hasArchitectPlan && lastMsg?.role === 'tool' && String(lastMsg.content).includes('保留两位小数')
+        ? '按四舍五入保留两位小数。'
+        : hasArchitectPlan
+        ? '先检查缓存失效后是否重新选模，再核对冷却结束后的恢复顺序。'
         : hasSharpenSkill
         ? `DeepSeek (${model}) 已按 /sharpen 需求深挖规范完成分析：已输出四维拆解与重写提示词。`
         : hasReviewSkill

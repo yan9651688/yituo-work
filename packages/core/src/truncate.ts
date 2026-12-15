@@ -1,13 +1,9 @@
-/**
- * 工具输出双阈值截断与落盘索引（靠近 pi-coding-agent/tools/truncate.ts）
- * 默认限制：2000 行 或 50KB，先触发者生效；超限时把完整输出落盘供按需分片 read。
- */
-
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const DEFAULT_MAX_LINES = 2000
-export const DEFAULT_MAX_BYTES = 50 * 1024
+export const DEFAULT_MAX_LINES = 400
+export const DEFAULT_MAX_BYTES = 12 * 1024
 
 export interface TruncationOptions {
   maxLines?: number
@@ -30,128 +26,77 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/** 头部保留截断（适用于 read） */
-export function truncateHead(input: string, options: TruncationOptions = {}): TruncationResult {
-  const maxLines = options.maxLines ?? DEFAULT_MAX_LINES
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
-  const totalBytes = Buffer.byteLength(input, 'utf8')
-  const lines = input.split('\n')
-  const totalLines = lines.length
+function lineCount(buf: Buffer): number {
+  let count = 1
+  for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) count++
+  return count
+}
 
-  if (totalLines <= maxLines && totalBytes <= maxBytes) {
-    return {
-      content: input,
-      truncated: false,
-      truncatedBy: null,
-      totalLines,
-      totalBytes,
-      outputLines: totalLines,
-      outputBytes: totalBytes,
-    }
-  }
+function isContinuationByte(byte: number): boolean {
+  return (byte & 0xc0) === 0x80
+}
 
-  const kept: string[] = []
-  let outputBytes = 0
-  let truncatedBy: 'lines' | 'bytes' = 'lines'
-
-  for (let i = 0; i < lines.length; i++) {
-    if (kept.length >= maxLines) {
-      truncatedBy = 'lines'
-      break
-    }
-    const line = lines[i]!
-    const lineBytes = Buffer.byteLength(line, 'utf8') + (kept.length > 0 ? 1 : 0)
-    if (outputBytes + lineBytes > maxBytes) {
-      truncatedBy = 'bytes'
-      if (kept.length === 0) {
-        // 单行超限：按字节切出有效 UTF-8 前缀
-        const slice = Buffer.from(line, 'utf8').subarray(0, maxBytes).toString('utf8')
-        kept.push(slice)
-        outputBytes = Buffer.byteLength(slice, 'utf8')
-      }
-      break
-    }
-    kept.push(line)
-    outputBytes += lineBytes
-  }
-
+function result(buf: Buffer, kept: Buffer, truncatedBy: TruncationResult['truncatedBy']): TruncationResult {
+  const totalLines = lineCount(buf)
   return {
-    content: kept.join('\n'),
-    truncated: true,
+    content: kept.toString('utf8'),
+    truncated: truncatedBy !== null,
     truncatedBy,
     totalLines,
-    totalBytes,
-    outputLines: kept.length,
-    outputBytes,
+    totalBytes: buf.length,
+    outputLines: kept === buf ? totalLines : lineCount(kept),
+    outputBytes: kept.length,
   }
 }
 
-/** 尾部保留截断（适用于 bash，优先保留末尾报错与最终结果） */
+export function truncateHead(input: string | Buffer, options: TruncationOptions = {}): TruncationResult {
+  const maxLines = options.maxLines ?? DEFAULT_MAX_LINES
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
+  const buf = typeof input === 'string' ? Buffer.from(input) : input
+  let end = Math.min(buf.length, maxBytes)
+  const head = buf.subarray(0, end)
+  let newline = -1
+  for (let i = 1; i <= maxLines; i++) {
+    const next = head.indexOf(10, newline + 1)
+    if (next === -1) break
+    newline = next
+    if (i === maxLines) return result(buf, head.subarray(0, newline), 'lines')
+  }
+  if (end === buf.length) return result(buf, buf, null)
+  if (buf[end] !== 10 && newline !== -1) end = newline
+  while (end > 0 && isContinuationByte(buf[end]!)) end--
+  return result(buf, head.subarray(0, end), 'bytes')
+}
+
 export function truncateTail(input: string, options: TruncationOptions = {}): TruncationResult {
   const maxLines = options.maxLines ?? DEFAULT_MAX_LINES
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
-  const totalBytes = Buffer.byteLength(input, 'utf8')
-  const lines = input.split('\n')
-  const totalLines = lines.length
-
-  if (totalLines <= maxLines && totalBytes <= maxBytes) {
-    return {
-      content: input,
-      truncated: false,
-      truncatedBy: null,
-      totalLines,
-      totalBytes,
-      outputLines: totalLines,
-      outputBytes: totalBytes,
+  const buf = Buffer.from(input)
+  let start = Math.max(0, buf.length - maxBytes)
+  while (start < buf.length && isContinuationByte(buf[start]!)) start++
+  const tail = buf.subarray(start)
+  let end = tail.length
+  for (let i = 1; end > 0 && i <= maxLines; i++) {
+    end = tail.lastIndexOf(10, end - 1)
+    if (end === -1) break
+    if (i === maxLines) {
+      if (tail.at(-1) !== 10) return result(buf, tail.subarray(end + 1), 'lines')
+      const previous = end > 0 ? tail.lastIndexOf(10, end - 1) : -1
+      return result(buf, tail.subarray(previous + 1, -1), 'lines')
     }
   }
-
-  const kept: string[] = []
-  let outputBytes = 0
-  let truncatedBy: 'lines' | 'bytes' = 'lines'
-
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (kept.length >= maxLines) {
-      truncatedBy = 'lines'
-      break
-    }
-    const line = lines[i]!
-    const lineBytes = Buffer.byteLength(line, 'utf8') + (kept.length > 0 ? 1 : 0)
-    if (outputBytes + lineBytes > maxBytes) {
-      truncatedBy = 'bytes'
-      if (kept.length === 0) {
-        const buf = Buffer.from(line, 'utf8')
-        const slice = buf.subarray(Math.max(0, buf.length - maxBytes)).toString('utf8')
-        kept.push(slice)
-        outputBytes = Buffer.byteLength(slice, 'utf8')
-      }
-      break
-    }
-    kept.unshift(line)
-    outputBytes += lineBytes
-  }
-
-  return {
-    content: kept.join('\n'),
-    truncated: true,
-    truncatedBy,
-    totalLines,
-    totalBytes,
-    outputLines: kept.length,
-    outputBytes,
-  }
+  return start > 0 ? result(buf, tail, 'bytes') : result(buf, buf, null)
 }
 
-/** 把超限的完整工具输出落盘并返回可读文件路径索引 */
 export function persistTruncatedOutput(
   artifactDir: string,
   prefix: string,
   toolCallId: string,
-  fullContent: string,
+  fullContent: string | Buffer,
 ): string {
   mkdirSync(artifactDir, { recursive: true })
   const safeId = toolCallId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)
-  const filePath = join(artifactDir, `${prefix}-${safeId}-${Date.now()}.log`)
-  writeFileSync(filePath, fullContent, 'utf8')
+  const filePath = join(artifactDir, `${prefix}-${safeId}-${randomUUID()}.log`)
+  writeFileSync(filePath, fullContent, { flag: 'wx', mode: 0o600 })
   return filePath
 }

@@ -61,6 +61,7 @@ export interface TurnCostEstimate {
   taskTotalUsd: number
   /** 同等上下文切到推荐便宜模型（如 deepseek-v4.1-flash）的单次预估费用（USD） */
   cheapAlternative?: {
+    tokenId: string
     modelId: string
     tokenLabel: string
     singleTurnUsd: number
@@ -193,21 +194,29 @@ export function resolveGroupRatio(catalog: PricingCatalog, group: string): numbe
   return typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0 ? ratio : 1
 }
 
-/**
- * 在客户已有令牌池的可用模型中，自动选择最合适的便宜辅助模型：
- * 优先级：deepseek-v4.1-flash -> deepseek-v4-flash -> deepseek-v4-flash-none -> gpt-5.4-mini -> claude-haiku -> 按输入+输出综合单价最低者
- */
+/** 计算单模型在所属令牌分组倍率下的折后综合单价（USD / 1M 加权 tokens） */
+export function effectiveUnitPrice(model: ModelDescriptor, catalog: PricingCatalog): number {
+  const rate = resolveModelRate(catalog, model.id)
+  const gr = resolveGroupRatio(catalog, model.tokenGroup)
+  if (rate.quotaType === 1) return rate.perCallUsd * 1000 * gr
+  return (rate.inputUsdPer1M + rate.outputUsdPer1M * 0.4) * gr
+}
+
+// 用户指定优先。自动选择先比较折后价，同价时优先常用快模。
 export function selectCheapHelperModel(
   models: readonly ModelDescriptor[],
   catalog: PricingCatalog,
   preferredModelId?: string,
 ): ModelDescriptor | undefined {
   if (models.length === 0) return undefined
+  const ranked = [...models].sort((a, b) => effectiveUnitPrice(a, catalog) - effectiveUnitPrice(b, catalog))
   if (preferredModelId) {
-    const exact = models.find((m) => m.id === preferredModelId)
+    const exact = ranked.find(m => m.id === preferredModelId)
     if (exact) return exact
   }
 
+  const best = effectiveUnitPrice(ranked[0]!, catalog)
+  const tied = ranked.filter(m => effectiveUnitPrice(m, catalog) === best)
   const preferredPatterns = [
     /^deepseek-v4\.1-?flash$/i,
     /^deepseek-v4-flash$/i,
@@ -219,19 +228,11 @@ export function selectCheapHelperModel(
     /^deepseek-v4\.1$/i,
   ]
   for (const pat of preferredPatterns) {
-    const matched = models.find((m) => pat.test(m.id))
+    const matched = tied.find(m => pat.test(m.id))
     if (matched) return matched
   }
 
-  // 回退按单价最低排序
-  const scored = models.map((m) => {
-    const r = resolveModelRate(catalog, m.id)
-    const gr = resolveGroupRatio(catalog, m.tokenGroup)
-    const unitScore = r.quotaType === 1 ? r.perCallUsd * 1000 * gr : (r.inputUsdPer1M + r.outputUsdPer1M * 0.4) * gr
-    return { model: m, unitScore }
-  })
-  scored.sort((a, b) => a.unitScore - b.unitScore)
-  return scored[0]?.model
+  return ranked[0]
 }
 
 function calcTurnUsd(
@@ -261,7 +262,7 @@ export function estimateTurnCostLocal(options: {
   draftAttachments?: readonly AttachmentRef[]
   catalog: PricingCatalog
   /** 上一轮实际回答的模型（用于精准判断冷/热缓存） */
-  lastAssistantModel?: { vendor: string; modelId: string }
+  lastAssistantModel?: { vendor: string; modelId: string; tokenId?: string }
   allModels?: readonly ModelDescriptor[]
   /** 本轮挂载命令/Skill 带来的按需系统上下文增量 tokens */
   extraSystemTokens?: number
@@ -285,9 +286,10 @@ export function estimateTurnCostLocal(options: {
   const isColdCache =
     history.length > 0 &&
     Boolean(options.lastAssistantModel) &&
-    (options.lastAssistantModel!.vendor !== model.vendor || options.lastAssistantModel!.modelId !== model.id)
+    (options.lastAssistantModel!.vendor !== model.vendor || options.lastAssistantModel!.modelId !== model.id ||
+      Boolean(options.lastAssistantModel!.tokenId && options.lastAssistantModel!.tokenId !== model.tokenId))
 
-  const cachedTokens = !isColdCache && historyTokens > 300 ? Math.floor((systemAndToolsOverhead + historyTokens) * 0.7) : 0
+  const cachedTokens = options.lastAssistantModel && !isColdCache && historyTokens > 300 ? Math.floor((systemAndToolsOverhead + historyTokens) * 0.7) : 0
   const uncachedInputTokens = Math.max(0, totalInput - cachedTokens)
 
   // 根据输入复杂度启发式估算输出 token 与预计工具轮数
@@ -314,6 +316,7 @@ export function estimateTurnCostLocal(options: {
       const cheapUsd = calcTurnUsd(cheapRate, cheapGroupRatio, totalInput, 0, estimatedOutputTokens)
       if (cheapUsd < singleTurnUsd) {
         cheapAlternative = {
+          tokenId: cheap.tokenId,
           modelId: cheap.id,
           tokenLabel: cheap.tokenLabel,
           singleTurnUsd: cheapUsd,
@@ -335,7 +338,8 @@ export function estimateTurnCostLocal(options: {
     taskTotalUsd,
     cheapAlternative,
     estimator: 'local-instant',
-    priceSource: rate.source,
+    priceSource: rate.source === 'live-pricing' && Number.isFinite(catalog.groupRatios[model.tokenGroup]) &&
+      catalog.groupRatios[model.tokenGroup]! > 0 ? 'live-pricing' : 'fallback-table',
   }
 }
 
@@ -351,7 +355,7 @@ export async function refineTurnCostWithCheapModel(options: {
   draftText: string
   draftAttachments?: readonly AttachmentRef[]
   catalog: PricingCatalog
-  lastAssistantModel?: { vendor: string; modelId: string }
+  lastAssistantModel?: { vendor: string; modelId: string; tokenId?: string }
   allModels?: readonly ModelDescriptor[]
   extraSystemTokens?: number
   fetchImpl?: typeof fetch
@@ -394,6 +398,7 @@ export async function refineTurnCostWithCheapModel(options: {
         { role: 'user', content: prompt, timestamp: Date.now() },
       ],
       tools: [],
+      maxOutputTokens: 120,
       enablePromptCache: false,
       fetchImpl: options.fetchImpl,
       signal: options.signal,

@@ -861,20 +861,6 @@ export class AttachmentService {
     }
   }
 
-  cleanupThread(threadId: string): void {
-    if (!THREAD_ID_RE.test(threadId)) return
-    const threadDir = join(this.rootDir, threadId)
-    if (!existsSync(threadDir)) return
-    try {
-      const st = lstatSync(threadDir)
-      if (st.isDirectory() && !st.isSymbolicLink() && isWithinDir(this.rootDir, threadDir)) {
-        rmSync(threadDir, { recursive: true, force: true })
-      }
-    } catch {
-      // 忽略清理异常
-    }
-  }
-
   async pickAttachments(threadId: string, mainWindow?: BrowserWindow): Promise<AttachmentRef[]> {
     const safeThreadId = this.assertSafeThreadId(threadId)
     const options: Electron.OpenDialogOptions = {

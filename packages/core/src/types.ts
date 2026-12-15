@@ -26,6 +26,7 @@ export type RouteDecisionStrategy =
   | 'l0-skill'
   | 'l0-cache-sticky'
   | 'l0-simple'
+  | 'l0-worker'
   | 'l1-classified'
   | 'brain-architect'
   | 'l2-escalation'
@@ -47,16 +48,12 @@ export interface RouteDecision {
   targetThinking: ThinkingLevel
   tier: ModelTier
   strategy: RouteDecisionStrategy
-  /** 极简中文原因短标签（如「热缓存续聊」「大脑定盘 · 省 76%」） */
   reason: string
-  /** 相对全程使用大脑模型的预估成本节省百分比（0–99） */
-  estimatedSavingsPct?: number
   /** 是否先唤醒大脑模型执行 1 轮极简架构定盘，再交由 targetModel 工具落地 */
   useArchitectHandoff: boolean
   /** 负责定盘或 L2 失败升档的大脑模型 */
   architectModel?: ModelDescriptor
-  /** L1 轻量分类器本身消耗的极微路由成本（USD） */
-  dispatcherCostUsd?: number
+  dispatcherUsage?: { model: ModelDescriptor; usage: Usage }
 }
 
 export interface RouteEventPayload {
@@ -68,9 +65,28 @@ export interface RouteEventPayload {
   thinkingLevel: ThinkingLevel
   tier: ModelTier
   reason: string
-  estimatedSavingsPct?: number
+  tokenId?: string
   architectModelId?: string
+  architectTokenId?: string
   planPreview?: string
+}
+
+export interface Delegation {
+  executor: 'fast' | 'worker'
+  plan: string
+  access: 'read' | 'workspace'
+  verify: 'none' | 'change' | 'test'
+  maxTurns: number
+}
+
+export type Assignment = Delegation | { executor: 'main' }
+
+export interface TurnReceipt {
+  pendingVerification?: 'test' | 'change'
+  route?: RouteEventPayload
+  stopReason?: StopReason
+  canContinue: boolean
+  calls: { kind: string; modelId: string; tokenLabel: string; usage: Usage; tools?: string[] }[]
 }
 
 export interface TokenPoolEntry {
@@ -257,6 +273,7 @@ export interface SystemMessage {
 
 export interface UserMessage {
   role: 'user'
+  intent?: 'steer'
   content: string | UserContentBlock[]
   attachments?: AttachmentRef[]
   /** 本轮显式触发或关键词命中的命令/Skill 元信息（仅记录引用，不把长正文写入 JSONL） */
@@ -324,6 +341,7 @@ export interface ToolExecutionResult {
 export type ToolApprovalMode = 'ask-write-and-bash' | 'auto-workspace-write' | 'auto-all'
 
 export interface ToolApprovalRequest {
+  edits?: Array<{ oldText: string; newText: string }>
   toolCallId: string
   toolName: string
   args: Record<string, unknown>
@@ -335,13 +353,14 @@ export type ToolApprovalDecision = 'allow-once' | 'allow-session' | 'deny'
 
 export interface WorkingMemory {
   goal: string
+  nextStep?: string
   decisions: string[]
   modifiedFiles: string[]
   openQuestions: string[]
   updatedAt: string
 }
 
-export type GlobalMemoryMode = 'auto' | 'confirm'
+export type GlobalMemoryMode = 'auto' | 'confirm' | 'off'
 
 export interface GlobalMemoryItem {
   id: string
@@ -374,8 +393,8 @@ export interface ModelStreamDelta {
 
 export type AgentEvent =
   | { type: 'agent_start'; sessionId: string; model: string; vendor: Vendor }
-  | { type: 'agent_end'; sessionId: string; stopReason: StopReason; messagesAdded: number }
-  | { type: 'turn_start'; turnIndex: number; model: string; vendor: Vendor; tokenLabel: string }
+  | { type: 'agent_end'; sessionId: string; stopReason: StopReason; messagesAdded: number; receipt?: TurnReceipt }
+  | { type: 'turn_start'; turnIndex: number; model: string; vendor: Vendor; tokenLabel: string; tokenId: string; thinkingLevel: ThinkingLevel }
   | { type: 'turn_end'; turnIndex: number; message: AssistantMessage; toolResults: ToolResultMessage[] }
   | {
       type: 'model_switched'
@@ -410,6 +429,7 @@ export type AgentEvent =
       keptFromEntryId: string
       summaryPreview: string
     }
+  | { type: 'memory_error'; message: string }
   | { type: 'error'; message: string }
 
 export function emptyUsage(): Usage {

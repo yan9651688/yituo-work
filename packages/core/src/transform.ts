@@ -231,7 +231,8 @@ export function transformMessages(
   const assistantMetaByRef = new WeakMap<PiMessage, AssistantMessage>()
   const toolResultMetaByRef = new WeakMap<PiMessage, ToolResultMessage>()
 
-  const piInputs: PiMessage[] = messages.map((msg) => {
+  const header = messages.filter(m => m.role === 'system')
+  const piInputs: PiMessage[] = messages.filter(m => m.role !== 'system').map((msg) => {
     const converted = canonicalMessageToPiMessage(msg)
     if (msg.role === 'assistant') assistantMetaByRef.set(converted, msg)
     if (msg.role === 'toolResult') toolResultMetaByRef.set(converted, msg)
@@ -266,21 +267,10 @@ export function transformMessages(
   // 2) 过滤异构剥离 thinking 后变空的 assistant 及没有上游 toolCall 的悬空 toolResult。
   const sameModelIdRemap = new Map<string, string>()
   const canonical: CanonicalMessage[] = []
+  if (header.length) canonical.push({ ...header[0]!, content: header.map(h => h.content).join('\n\n') })
   let activeToolCallIds = new Set<string>()
 
   for (const piMsg of transformedPi) {
-    if (piMsg.role === 'system') {
-      const text = typeof piMsg.content === 'string'
-        ? piMsg.content
-        : piMsg.content.map((b) => b.text).join('\n')
-      canonical.push({
-        role: 'system',
-        content: text,
-        timestamp: piMsg.timestamp,
-      })
-      continue
-    }
-
     if (piMsg.role === 'user') {
       activeToolCallIds = new Set()
       canonical.push({
@@ -380,7 +370,8 @@ export function transformMessages(
         role: 'toolResult',
         toolCallId: remappedId,
         toolName: piMsg.toolName,
-        content: piMsg.content,
+        content: targetModel.supportsVision ? piMsg.content :
+          piMsg.content.map(block => block.type === 'image' ? { type: 'text', text: '[此模型无法查看工具返回的图片]' } : block),
         isError: piMsg.isError,
         details: orig?.details,
         timestamp: piMsg.timestamp,

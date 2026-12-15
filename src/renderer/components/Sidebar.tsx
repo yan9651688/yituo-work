@@ -7,10 +7,14 @@
 
 import { useEffect, useState } from 'react'
 import type { Vendor } from '@yituo-work/core'
+import type { ThreadSummary } from '../../shared/types'
 import { useWorkbenchStore } from '../stores/workbench'
 import { BrandMark } from './BrandMark'
 import {
+  IconArchive,
+  IconChevronRight,
   IconClose,
+  IconSearch,
   IconFolderPlus,
   IconPlus,
   IconSettings,
@@ -162,14 +166,28 @@ function vendorDotColor(vendor?: Vendor): string {
 export function Sidebar() {
   const projects = useWorkbenchStore((s) => s.projects)
   const threads = useWorkbenchStore((s) => s.threads)
+  const awaiting = useWorkbenchStore(s => s.awaitingApproval)
+  const running = useWorkbenchStore(s => s.runningThreads)
   const activeThreadId = useWorkbenchStore((s) => s.activeThreadId)
+  const currentProject = threads.find(t => t.id === activeThreadId)?.projectId ?? projects[0]?.id
   const auth = useWorkbenchStore((s) => s.auth)
   const tokens = useWorkbenchStore((s) => s.tokens)
   const settings = useWorkbenchStore((s) => s.settings)
   const addProject = useWorkbenchStore((s) => s.addProject)
   const createThread = useWorkbenchStore((s) => s.createThread)
   const selectThread = useWorkbenchStore((s) => s.selectThread)
-  const deleteThread = useWorkbenchStore((s) => s.deleteThread)
+  const archived = useWorkbenchStore(s => s.archivedThreads)
+  const manageThread = useWorkbenchStore(s => s.manageThread)
+  const compacting = useWorkbenchStore(s => s.compactionState.active ? s.compactionState.threadId : null)
+  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const keyword = query.trim().toLowerCase()
+  const matches = (t: ThreadSummary) => !keyword || [
+    t.title, t.lastModelId, t.selection?.modelId, projects.find(p => p.id === t.projectId)?.name,
+  ].some(value => value?.toLowerCase().includes(keyword))
+  const visible = threads.filter(matches)
+  const archivedResults = archived.filter(matches)
+  const showArchived = expanded || !!keyword
   const openSettings = useWorkbenchStore((s) => s.openSettings)
   const toggleSidebarOpen = useWorkbenchStore((s) => s.toggleSidebarOpen)
 
@@ -226,7 +244,7 @@ export function Sidebar() {
           type="button"
           data-testid="btn-new-thread"
           title="新建会话"
-          onClick={() => projects[0] && void createThread(projects[0].id)}
+          onClick={() => currentProject && void createThread(currentProject)}
           className="yw-transition yw-sidebar-item flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[13px] font-normal whitespace-nowrap"
           style={{ color: 'var(--text-primary)' }}
         >
@@ -249,8 +267,20 @@ export function Sidebar() {
 
       {/* 工作区与会话树 */}
       <div className="flex-1 overflow-y-auto px-2 pt-2 pb-2">
+        {(threads.length + archived.length >= 6 || !!query) && (
+          <label className="mb-2 flex h-7 items-center gap-2 rounded-[7px] bg-[var(--bg-subtle)] px-2.5 text-[var(--text-muted)]">
+            <IconSearch size={13} />
+            <input type="search" aria-label="搜索会话" data-testid="thread-search" value={query}
+              onChange={event => setQuery(event.target.value)} placeholder="搜索会话"
+              className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--text-primary)]" />
+          </label>
+        )}
+        {keyword && !visible.length && !archivedResults.length && (
+          <div className="py-4 text-center text-[12px] text-[var(--text-muted)]">未找到会话</div>
+        )}
         {projects.map((proj) => {
-          const projThreads = threads.filter((t) => t.projectId === proj.id)
+          const projThreads = visible.filter(t => t.projectId === proj.id)
+          if (keyword && !projThreads.length) return null
           return (
             <div key={proj.id} className="mb-3.5">
               <div className="group/proj mb-1 flex h-7 items-center justify-between gap-1 px-2.5">
@@ -280,10 +310,11 @@ export function Sidebar() {
                       key={th.id}
                       data-testid={`thread-item-${th.id}`}
                       data-active={active ? 'true' : 'false'}
-                      onClick={() => void selectThread(th.id)}
                       className="group yw-transition yw-sidebar-item flex h-8 cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5"
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <button type="button" title={th.title} aria-current={active ? 'page' : undefined}
+                        onClick={() => { setQuery(''); void selectThread(th.id) }}
+                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 bg-transparent text-left">
                         <span
                           className="h-[6px] w-[6px] shrink-0 rounded-full"
                           style={{ background: vendorDotColor(th.lastVendor) }}
@@ -297,19 +328,21 @@ export function Sidebar() {
                         >
                           {th.title}
                         </span>
-                      </div>
-                      {threads.length > 1 && (
+                      </button>
+                      {awaiting.includes(th.id) ? (
+                        <span className="shrink-0 text-[11px] text-[var(--status-warn-fg)]">待确认</span>
+                      ) : running.includes(th.id) || compacting === th.id ? (
+                        <span className="yw-streaming-dot h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-solid)]" aria-label="正在执行" />
+                      ) : (threads.length > 1 || th.messageCount > 0) && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void deleteThread(th.id)
-                          }}
-                          className="yw-transition yw-ghost-muted inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                          title="删除会话"
-                          aria-label="删除会话"
+                          data-testid={'archive-thread-' + th.id}
+                          onClick={() => void manageThread(th.id, 'archive')}
+                          className="yw-transition yw-ghost-muted inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[5px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                          title="归档会话"
+                          aria-label="归档会话"
                         >
-                          <IconClose size={11.5} />
+                          <IconArchive size={13} />
                         </button>
                       )}
                     </div>
@@ -319,6 +352,32 @@ export function Sidebar() {
             </div>
           )
         })}
+        {archivedResults.length > 0 && (
+          <div className="mt-1">
+            <button type="button" data-testid="toggle-archive" aria-expanded={showArchived}
+              onClick={() => { setQuery(''); setExpanded(!showArchived) }}
+              className="yw-transition yw-ghost-muted flex h-7 w-full cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-[12px]">
+              <IconChevronRight size={12} className={'yw-transition ' + (showArchived ? 'rotate-90' : '')} />
+              已归档
+            </button>
+            {showArchived && archivedResults.map(thread => (
+              <div key={thread.id} className="group yw-fade-in flex h-8 items-center gap-1 px-2 text-[12px] text-[var(--text-secondary)]">
+                <span className="min-w-0 flex-1 truncate"
+                  title={[projects.find(p => p.id === thread.projectId)?.name, thread.title].join(' · ')}>
+                  {thread.title}
+                </span>
+                <button type="button" className="yw-transition yw-ghost h-6 cursor-pointer rounded-[5px] px-1.5"
+                  data-testid={'restore-thread-' + thread.id}
+                  onClick={() => { setQuery(''); void manageThread(thread.id, 'restore') }}>恢复</button>
+                <button type="button" title="移到回收站" aria-label="移到回收站"
+                  data-testid={'trash-thread-' + thread.id} onClick={() => void manageThread(thread.id, 'trash')}
+                  className="yw-transition yw-ghost-muted inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[5px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100">
+                  <IconClose size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 底部账号与设置入口 */}

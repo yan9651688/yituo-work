@@ -3,8 +3,10 @@
  * 严格不包含任何 API 密钥或 device_code。
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { RecoveredIndex } from './session-index'
 import type { AppSettings, ProjectInfo, ThreadSummary } from '../shared/types'
 
 interface PersistedState {
@@ -17,8 +19,8 @@ interface PersistedState {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
-  approvalMode: 'auto-all',
-  globalMemoryMode: 'auto',
+  approvalMode: 'ask-write-and-bash',
+  globalMemoryMode: 'confirm',
   helperModelId: '',
   showColdCacheEstimate: true,
   petEnabled: true,
@@ -53,7 +55,7 @@ function normalizeSettings(base: AppSettings, partial?: Partial<AppSettings>): A
         ? merged.approvalMode
         : DEFAULT_SETTINGS.approvalMode,
     globalMemoryMode:
-      merged.globalMemoryMode === 'auto' || merged.globalMemoryMode === 'confirm'
+      merged.globalMemoryMode === 'auto' || merged.globalMemoryMode === 'confirm' || merged.globalMemoryMode === 'off'
         ? merged.globalMemoryMode
         : DEFAULT_SETTINGS.globalMemoryMode,
     helperModelId: typeof merged.helperModelId === 'string' ? merged.helperModelId : DEFAULT_SETTINGS.helperModelId,
@@ -84,35 +86,62 @@ function normalizeSettings(base: AppSettings, partial?: Partial<AppSettings>): A
   }
 }
 
+function readIndex(filePath: string): PersistedState | undefined {
+  const raw = readFileSync(filePath, 'utf8')
+  let value: Partial<PersistedState>
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return
+  }
+  if (value?.version !== 1 || !Array.isArray(value.projects) || !Array.isArray(value.threads)) return
+  if (!value.projects.every(p => p && typeof p.id === 'string' && typeof p.name === 'string' && typeof p.path === 'string')) return
+  if (!value.threads.every(t => t && typeof t.id === 'string' && typeof t.projectId === 'string' &&
+      typeof t.sessionPath === 'string' && typeof t.title === 'string' && typeof t.updatedAt === 'string' &&
+      (t.archivedAt === undefined || typeof t.archivedAt === 'string'))) return
+  if (new Set(value.threads.map(t => t.id)).size !== value.threads.length) return
+  return {
+    version: 1,
+    projects: value.projects,
+    threads: value.threads,
+    activeThreadId: typeof value.activeThreadId === 'string' ? value.activeThreadId : null,
+    settings: normalizeSettings(DEFAULT_SETTINGS, value.settings),
+  }
+}
+
 export class AppStateStore {
   private readonly filePath: string
   private data: PersistedState
+  readonly needsRecovery: boolean
+  recoveryNotice?: string
 
   constructor(userDataDir: string) {
     mkdirSync(userDataDir, { recursive: true })
     this.filePath = join(userDataDir, 'workbench-state.json')
-    this.data = {
+    const present = existsSync(this.filePath)
+    const saved = present ? readIndex(this.filePath) : undefined
+    const sessions = join(userDataDir, 'sessions')
+    this.needsRecovery = !saved && (present || existsSync(join(userDataDir, 'global-memory.json')) ||
+      (existsSync(sessions) && lstatSync(sessions).isDirectory() && readdirSync(sessions).some(f => f.endsWith('.jsonl'))))
+    if (present && !saved) {
+      const backup = join(userDataDir, 'workbench-state.damaged-' + randomUUID() + '.json')
+      copyFileSync(this.filePath, backup, constants.COPYFILE_EXCL)
+    }
+    this.data = saved ?? {
       version: 1,
       projects: [],
       threads: [],
       activeThreadId: null,
-      settings: { ...DEFAULT_SETTINGS },
+      settings: { ...DEFAULT_SETTINGS, ...(this.needsRecovery && { globalMemoryMode: 'off' }) },
     }
-    if (existsSync(this.filePath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<PersistedState>
-        if (Array.isArray(parsed.projects)) this.data.projects = parsed.projects
-        if (Array.isArray(parsed.threads)) this.data.threads = parsed.threads
-        if (typeof parsed.activeThreadId === 'string' || parsed.activeThreadId === null) {
-          this.data.activeThreadId = parsed.activeThreadId
-        }
-        if (parsed.settings && typeof parsed.settings === 'object') {
-          this.data.settings = normalizeSettings(DEFAULT_SETTINGS, parsed.settings)
-        }
-      } catch {
-        // 损坏时回退默认状态
-      }
-    }
+  }
+
+  recover(index: RecoveredIndex): void {
+    if (!this.needsRecovery || this.recoveryNotice) return
+    this.save({ ...this.data, projects: index.projects, threads: index.threads })
+    this.recoveryNotice = index.skipped
+      ? '部分会话无法读取，原文件已保留。记忆已暂停'
+      : index.threads.length ? '会话已找回，请查看归档。记忆已暂停' : '会话索引已重建，记忆已暂停'
   }
 
   get projects(): ProjectInfo[] {
@@ -120,11 +149,16 @@ export class AppStateStore {
   }
 
   get threads(): ThreadSummary[] {
-    return this.data.threads
+    return this.data.threads.filter(t => !t.archivedAt)
+  }
+
+  get archivedThreads(): ThreadSummary[] {
+    return this.data.threads.filter(t => t.archivedAt)
+      .sort((a, b) => b.archivedAt!.localeCompare(a.archivedAt!))
   }
 
   get activeThreadId(): string | null {
-    return this.data.activeThreadId
+    return this.threads.find(t => t.id === this.data.activeThreadId)?.id ?? this.threads[0]?.id ?? null
   }
 
   get settings(): AppSettings {
@@ -132,46 +166,84 @@ export class AppStateStore {
   }
 
   upsertProject(project: ProjectInfo): void {
-    const existing = this.data.projects.find((p) => p.path === project.path)
-    if (!existing) {
-      this.data.projects.unshift(project)
-      this.save()
-    }
+    if (this.data.projects.some(p => p.path === project.path)) return
+    this.save({ ...this.data, projects: [project, ...this.data.projects] })
   }
 
   upsertThread(thread: ThreadSummary): void {
-    const idx = this.data.threads.findIndex((t) => t.id === thread.id)
-    if (idx >= 0) {
-      this.data.threads[idx] = thread
-    } else {
-      this.data.threads.unshift(thread)
+    const threads = [thread, ...this.data.threads.filter(t => t.id !== thread.id)]
+    threads.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    this.save({ ...this.data, threads })
+  }
+
+  setThreadArchived(threadId: string, archived: boolean): void {
+    const thread = this.data.threads.find(t => t.id === threadId)
+    if (!thread || Boolean(thread.archivedAt) === archived) return
+    const updated = { ...thread }
+    if (archived) updated.archivedAt = new Date().toISOString()
+    else delete updated.archivedAt
+    const threads = this.data.threads.map(t => t === thread ? updated : t)
+    let activeThreadId = this.activeThreadId
+    if (!archived) activeThreadId = threadId
+    else if (activeThreadId === threadId) {
+      const available = threads.filter(t => !t.archivedAt)
+      activeThreadId = available.find(t => t.projectId === thread.projectId)?.id ?? available[0]?.id ?? null
     }
-    this.data.threads.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    this.save()
+    this.save({ ...this.data, threads, activeThreadId })
   }
 
   deleteThread(threadId: string): void {
-    this.data.threads = this.data.threads.filter((t) => t.id !== threadId)
-    if (this.data.activeThreadId === threadId) {
-      this.data.activeThreadId = this.data.threads[0]?.id ?? null
-    }
-    this.save()
+    const threads = this.data.threads.filter(t => t.id !== threadId || !t.archivedAt)
+    this.save({ ...this.data, threads })
   }
 
   setActiveThread(threadId: string | null): void {
-    this.data.activeThreadId = threadId
-    this.save()
+    if (threadId !== this.data.activeThreadId) this.save({ ...this.data, activeThreadId: threadId })
   }
 
   updateSettings(partial: Partial<AppSettings>): AppSettings {
-    this.data.settings = normalizeSettings(this.data.settings, partial)
-    this.save()
+    this.save({ ...this.data, settings: normalizeSettings(this.data.settings, partial) })
     return this.data.settings
   }
 
-  private save(): void {
+  private save(data: PersistedState): void {
     const tmp = `${this.filePath}.tmp`
-    writeFileSync(tmp, `${JSON.stringify(this.data, null, 2)}\n`, 'utf8')
+    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
     renameSync(tmp, this.filePath)
+    this.data = data
+  }
+}
+
+export async function trashArchivedThread(
+  home: string, thread: ThreadSummary, trashItem: (path: string) => Promise<void>,
+): Promise<void> {
+  if (!thread.archivedAt) throw new Error('请先归档会话')
+  const id = thread.id
+  const sessions = join(home, 'sessions')
+  const record = id + '.jsonl'
+  if (!/^th_[a-zA-Z0-9_-]{1,60}$/.test(id) || resolve(thread.sessionPath) !== resolve(sessions, record)) {
+    throw new Error('会话路径异常')
+  }
+  const entries = [
+    [sessions, record, record],
+    [join(home, 'attachments'), id, 'attachments'],
+    [join(home, 'artifacts'), id, 'artifacts'],
+  ] as const
+  const dir = mkdtempSync(join(home, 'Work-' + id + '-'))
+  const moved: [string, string][] = []
+  try {
+    for (const [root, name, target] of entries) {
+      const path = join(root, name)
+      if (!existsSync(path)) continue
+      if (lstatSync(root).isSymbolicLink() || lstatSync(path).isSymbolicLink()) throw new Error('会话路径异常')
+      const dest = join(dir, target)
+      renameSync(path, dest)
+      moved.push([dest, path])
+    }
+    await trashItem(dir)
+  } catch (error) {
+    for (const [dest, original] of moved.reverse()) renameSync(dest, original)
+    rmdirSync(dir)
+    throw error
   }
 }

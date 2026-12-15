@@ -9,7 +9,7 @@ const ROOT = resolve(__dirname, '..')
 const RELEASE_DIR = join(ROOT, 'release')
 const DOWNLOAD_PREFIX = '/downloads/yituo-ai/work/'
 const DEFAULT_RELEASE_NOTES =
-  'v1.1.0 开源升级：多令牌智能大脑路由（大脑定盘 + 执行模型落地）、内置 Pstack `/` 命令与关键词触发 Skill、方案 A 客户端上下文压缩、自带 Key（BYOK）与 MIT 开源。'
+  '主模型可按任务委派，逐次查看用量。支持跨模型接续、会话归档与恢复。全局与项目记忆可确认、编辑、撤销或暂停。'
 
 interface ReleaseManifest {
   version: string

@@ -12,6 +12,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import type {
   CanonicalMessage,
+  Delegation,
+  RouteEventPayload,
+  StopReason,
+  TurnReceipt,
   ThinkingLevel,
   Usage,
   Vendor,
@@ -73,6 +77,7 @@ export interface CompactionEntry extends SessionEntryBase {
   summarySource?: 'llm' | 'deterministic'
   /** 生成本次摘要所用模型 ID（仅 llm 模式） */
   summaryModel?: string
+  summaryTokens?: number
   mode: 'client-pi' | 'responses-compact'
   /** 仅用于 E3 对照实验：记录 Responses /compact 返回的不透明加密项 */
   opaqueItems?: unknown[]
@@ -89,6 +94,17 @@ export interface UsageEntry extends SessionEntryBase {
   usage: Usage
 }
 
+export interface RouteEntry extends SessionEntryBase {
+  type: 'route'
+  route: RouteEventPayload
+  delegation?: Delegation
+}
+
+interface RunEndEntry extends SessionEntryBase {
+  type: 'run_end'
+  stopReason: StopReason
+}
+
 export interface CustomEntry extends SessionEntryBase {
   type: 'custom'
   customType: string
@@ -102,7 +118,14 @@ export type SessionEntry =
   | WorkingMemoryEntry
   | CompactionEntry
   | UsageEntry
+  | RouteEntry
+  | RunEndEntry
   | CustomEntry
+
+function isTestCommand(command: unknown): boolean {
+  if (typeof command !== 'string' || /[;&|\n]/.test(command)) return false
+  return /^(?:(?:bun|npm|yarn|pnpm)(?: run)? test(?:[: -]|$)|(?:npx |bunx )?(?:vitest|jest|pytest|playwright test)\b|python3? -m (?:pytest|unittest)\b|node --test\b|(?:go|cargo|deno) test\b)/.test(command.trim())
+}
 
 function shortEntryId(): string {
   return randomBytes(4).toString('hex')
@@ -120,6 +143,7 @@ export class SessionStore {
   private readonly entriesById = new Map<string, SessionEntry>()
   private readonly orderedEntries: SessionEntry[] = []
   private leafId: string | null = null
+  private needsNewline = false
   readonly loadStats: SessionLoadStats
 
   private constructor(
@@ -192,11 +216,13 @@ export class SessionStore {
       throw new Error(`会话头损坏或缺失：${filePath}`)
     }
 
-    return new SessionStore(filePath, header, entries, {
+    const session = new SessionStore(filePath, header, entries, {
       totalLines: lines.length,
       validEntries: entries.length,
       corruptedLinesSkipped,
     })
+    session.needsNewline = !raw.endsWith('\n')
+    return session
   }
 
   get currentLeafId(): string | null {
@@ -226,7 +252,9 @@ export class SessionStore {
       parentId: this.leafId,
       timestamp: new Date().toISOString(),
     } as T
-    appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`, 'utf8')
+    const separator = this.needsNewline ? '\n' : ''
+    appendFileSync(this.filePath, `${separator}${JSON.stringify(entry)}\n`, 'utf8')
+    this.needsNewline = false
     this.entriesById.set(entry.id, entry)
     this.orderedEntries.push(entry)
     this.leafId = entry.id
@@ -296,6 +324,59 @@ export class SessionStore {
       tokenLabel,
       usage,
     })
+  }
+
+  appendRoute(route: RouteEventPayload, delegation?: Delegation): RouteEntry {
+    return this.appendEntry<RouteEntry>({ type: 'route', route, delegation })
+  }
+
+  appendRunEnd(stopReason: StopReason): void {
+    this.appendEntry<RunEndEntry>({ type: 'run_end', stopReason })
+  }
+
+  latestTurn(): SessionEntry[] {
+    const path = this.getPathToLeaf()
+    const start = path.findLastIndex(e => e.type === 'message' && e.message.role === 'user' && e.message.intent !== 'steer')
+    return start === -1 ? [] : path.slice(start)
+  }
+
+  getTurnReceipt(entries: readonly SessionEntry[] = this.latestTurn()): TurnReceipt | undefined {
+    if (!entries.length) return
+    const calls: TurnReceipt['calls'] = []
+    let stopReason: StopReason | undefined
+    let route: RouteEventPayload | undefined
+    let verify: Delegation['verify'] | undefined
+    let changed = false
+    let tested = false
+    for (const entry of entries) {
+      if (entry.type === 'route') {
+        route = entry.route
+        verify = entry.delegation?.verify
+        stopReason = undefined
+      } else if (entry.type === 'run_end') {
+        stopReason = entry.stopReason
+      } else if (entry.type === 'usage' && entry.kind !== 'manual_compaction' && stopReason !== 'stop') {
+        const { kind, modelId, tokenLabel, usage } = entry
+        calls.push({ kind, modelId, tokenLabel, usage })
+      } else if (entry.type === 'message' && entry.message.role === 'user') {
+        stopReason = undefined
+      } else if (entry.type === 'message' && entry.message.role === 'toolResult') {
+        const { toolName, isError, details } = entry.message
+        if ((toolName === 'edit' || toolName === 'write') && !isError && (details?.changed ?? (details?.created || String(details?.patch).includes('@@')))) {
+          changed = true
+          tested = false
+        }
+        if (toolName === 'bash' && isTestCommand(details?.command)) tested = !isError && details?.exitCode === 0
+      } else if (entry.type === 'message' && entry.message.role === 'assistant') {
+        const msg = entry.message
+        const tools = msg.content.flatMap(block => block.type === 'toolCall' ? [block.name] : [])
+        calls.push({ kind: 'assistant', modelId: msg.model, tokenLabel: msg.tokenLabel ?? '', usage: msg.usage,
+          ...(tools.length ? { tools: [...new Set(tools)] } : {}) })
+        stopReason = msg.stopReason
+      }
+    }
+    const pendingVerification = verify === 'test' && !tested ? 'test' : verify === 'change' && !changed ? 'change' : undefined
+    return { calls, route, stopReason, pendingVerification, canContinue: stopReason !== 'stop' || !!pendingVerification }
   }
 
   appendCustom(customType: string, data: Record<string, unknown>): CustomEntry {

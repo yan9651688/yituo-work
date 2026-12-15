@@ -1,15 +1,9 @@
-/**
- * 中栏极简时间线：
- * - 黄金比例空态舞台（BrandMark + 克制字重标题 + 通透浮起建议芯片）
- * - 用户气泡、流式推理折叠块、工具调用折叠/展开卡
- * - 跨模型切换分割线、审批操作条与全屏毛玻璃大图灯箱
- */
-
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssistantMessage, AttachmentRef, SkillInvocationRef, ToolResultMessage, Vendor } from '@yituo-work/core'
 import type { ThreadSnapshot } from '../../shared/types'
 import { useWorkbenchStore } from '../stores/workbench'
-import { BrandMark } from './BrandMark'
+import { ApprovalCard } from './ApprovalCard'
+import { TurnUsage } from './TurnUsage'
 import {
   IconArchive,
   IconBolt,
@@ -157,36 +151,11 @@ const AssistantTurnView = memo(function AssistantTurnView({ msg }: { msg: Assist
     .map((b) => b.text)
     .join('\n')
 
+  if (!texts && !thinking.trim() && msg.stopReason !== 'error') return null
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-        <span className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: vendorDot(msg.vendor) }} />
-        <span className="font-mono">{msg.model}</span>
-        {msg.tokenLabel && (
-          <span
-            className="rounded-[5px] px-1.5 py-[1px] text-[11px]"
-            style={{
-              background: 'var(--bg-hover)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {msg.tokenLabel}
-          </span>
-        )}
-        {msg.usage.cacheReadTokens > 0 && (
-          <span>缓存命中 {msg.usage.cacheReadTokens.toLocaleString()}</span>
-        )}
-      </div>
-
       <CollapsibleThinking text={thinking} />
-
       {texts && <MarkdownRenderer content={texts} />}
-
-      {msg.stopReason === 'aborted' && (
-        <div className="mt-1 text-[12px]" style={{ color: 'var(--status-warn-fg)' }}>
-          已中止，可直接切模型或继续执行
-        </div>
-      )}
       {msg.stopReason === 'error' && (
         <div
           className="mt-1 rounded-[10px] px-3 py-2 text-[12.5px]"
@@ -210,14 +179,9 @@ function CompactionCheckpointCard({ entry }: { entry: SnapshotCompactionEntry })
     }
   }, [open])
   const hasAfter = typeof entry.tokensAfter === 'number' && entry.tokensAfter >= 0
-  const savedPct =
-    hasAfter && entry.tokensBefore > 0 && entry.tokensAfter! < entry.tokensBefore
-      ? Math.max(1, Math.round(((entry.tokensBefore - entry.tokensAfter!) / entry.tokensBefore) * 100))
-      : null
-
   const headline = hasAfter
-    ? `${entry.summarizedCount ? `已压缩 ${entry.summarizedCount} 条 · ` : '已压缩上下文 · '}${entry.tokensBefore.toLocaleString()} → ${entry.tokensAfter!.toLocaleString()} tokens${savedPct ? ` (-${savedPct}%)` : ''}`
-    : `已压缩早期上下文 · ${entry.tokensBefore.toLocaleString()} tokens`
+    ? '压缩估算 ' + entry.tokensBefore.toLocaleString() + ' → ' + entry.tokensAfter!.toLocaleString() + ' Token'
+    : '已压缩上下文'
 
   const hasFiles = (entry.readFiles?.length ?? 0) > 0 || (entry.modifiedFiles?.length ?? 0) > 0
 
@@ -268,7 +232,8 @@ function CompactionCheckpointCard({ entry }: { entry: SnapshotCompactionEntry })
             <span className="font-mono">
               {entry.summarySource === 'llm' && entry.summaryModel
                 ? `AI 摘要 · ${entry.summaryModel}`
-                : '本地结构化摘要'}
+                : '本地摘要'}
+              {!!entry.summaryTokens && ' · ' + entry.summaryTokens.toLocaleString() + ' Token'}
             </span>
           </div>
 
@@ -341,11 +306,11 @@ export function Timeline() {
   const streamingThinking = useWorkbenchStore((s) => s.streamingThinking)
   const activeTools = useWorkbenchStore((s) => s.activeTools)
   const pendingApproval = useWorkbenchStore((s) => s.pendingApproval)
-  const resolveApproval = useWorkbenchStore((s) => s.resolveApproval)
   const continueThread = useWorkbenchStore((s) => s.continueThread)
-  const setDraft = useWorkbenchStore((s) => s.setDraft)
 
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const followOutput = useRef(true)
+  const lastScrollTop = useRef(0)
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null)
   const [archivedExpanded, setArchivedExpanded] = useState(false)
   const entries = snapshot?.entries ?? []
@@ -403,9 +368,24 @@ export function Timeline() {
     setArchivedExpanded(false)
   }, [activeThreadId, latestCompactionId])
 
+  const latestUser = entries.findLast(e => e.type === 'message' && e.message.role === 'user')
+  const latestUserTime = latestUser?.type === 'message' ? latestUser.message.timestamp : undefined
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
-  }, [entries.length, streamingText, activeTools.length, isCompactingHere])
+    followOutput.current = true
+    lastScrollTop.current = 0
+  }, [activeThreadId, pendingApproval, latestUserTime])
+
+  useEffect(() => {
+    if (!followOutput.current) return
+    const frame = requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (el && followOutput.current) {
+        el.scrollTop = el.scrollHeight
+        lastScrollTop.current = el.scrollTop
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [activeThreadId, entries.length, streamingText, activeTools.length, isCompactingHere, pendingApproval, snapshot?.receipt])
 
   useEffect(() => {
     if (!lightbox) return
@@ -416,47 +396,22 @@ export function Timeline() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [lightbox])
 
-  const lastMessage = [...entries].reverse().find((e) => e.type === 'message')
-  const canContinue =
-    !snapshot?.isRunning &&
-    lastMessage?.type === 'message' &&
-    lastMessage.message.role === 'assistant' &&
-    (lastMessage.message.stopReason === 'aborted' || lastMessage.message.stopReason === 'error')
-
-  if (entries.length === 0 && !snapshot?.isRunning) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center px-6 pb-20">
-        <div className="flex max-w-[540px] flex-col items-center gap-6 text-center">
-          <div className="flex flex-col items-center gap-3.5">
-            <div style={{ filter: 'drop-shadow(0 6px 18px rgba(25, 81, 189, 0.14))' }}>
-              <BrandMark size={38} />
-            </div>
-            <h2
-              className="m-0 text-[25px] font-medium leading-[1.25] tracking-[-0.025em]"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              开始新任务
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap justify-center gap-2.5">
-            {['排查当前工作区构建报错', '重构模块并补齐单元测试', '审查最近文件变更'].map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setDraft(item)}
-                className="yw-transition yw-chip cursor-pointer rounded-[11px] px-3.5 py-2 text-[12.5px] font-normal"
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const canContinue = !snapshot?.isRunning && snapshot?.receipt?.canContinue && !isCompactingHere
+  if (entries.length === 0 && !snapshot?.isRunning) return null
 
   const renderEntry = (entry: ThreadSnapshot['entries'][number]) => {
+    if (entry.type === 'message' && entry.receipt) {
+      return (
+        <Fragment key={entry.id}>
+          {renderContent(entry)}
+          <TurnUsage route={entry.receipt.route ?? null} receipt={entry.receipt} historical running={false} />
+        </Fragment>
+      )
+    }
+    return renderContent(entry)
+  }
+
+  const renderContent = (entry: ThreadSnapshot['entries'][number]) => {
     if (entry.type === 'model_change') {
       return (
         <div
@@ -467,7 +422,7 @@ export function Timeline() {
         >
           <span className="h-[1px] flex-1" style={{ background: 'var(--border-hairline)' }} />
           <span
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
+            className="inline-flex min-w-0 max-w-[92%] items-center gap-1.5 rounded-full px-2.5 py-0.5"
             style={{
               background: 'var(--bg-canvas)',
               border: '1px solid var(--border-hairline)',
@@ -475,8 +430,8 @@ export function Timeline() {
             }}
           >
             <span className="h-[6px] w-[6px] rounded-full" style={{ background: vendorDot(entry.vendor) }} />
-            <span className="font-mono">{entry.modelId}</span>
-            <span style={{ color: 'var(--text-muted)' }}>· {entry.tokenLabel}</span>
+            <span className="truncate font-mono" title={entry.modelId}>{entry.modelId}</span>
+            <span className="truncate" style={{ color: 'var(--text-muted)' }} title={entry.tokenLabel}>· {entry.tokenLabel}</span>
           </span>
           <span className="h-[1px] flex-1" style={{ background: 'var(--border-hairline)' }} />
         </div>
@@ -596,7 +551,17 @@ export function Timeline() {
   }
 
   return (
-    <div data-testid="timeline-scroll" className="flex-1 overflow-y-auto px-6 pt-5 pb-6">
+    <div
+      ref={scrollRef}
+      data-testid="timeline-scroll"
+      className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-6 [overflow-anchor:none] sm:px-6"
+      onScroll={e => {
+        const el = e.currentTarget
+        if (el.scrollHeight - el.clientHeight - el.scrollTop < 60) followOutput.current = true
+        else if (el.scrollTop < lastScrollTop.current - 1) followOutput.current = false
+        lastScrollTop.current = el.scrollTop
+      }}
+    >
       <div className="mx-auto flex max-w-[740px] flex-col gap-5">
         {/* 方案 A：切点前已压缩归档的早期历史消息默认折叠，一键展开回看原文 */}
         {archivedMessageCount > 0 && (
@@ -686,53 +651,13 @@ export function Timeline() {
           </div>
         )}
 
-        {/* v1.1 多令牌智能大脑路由决策指示条 */}
-        {lastRouteEvent && (
-          <div
-            data-testid="route-decision-banner"
-            className="yw-compact-enter flex items-center justify-center"
-          >
-            <div
-              className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px]"
-              style={{
-                background: 'var(--skill-accent-bg)',
-                border: '1px solid var(--skill-accent-border)',
-                color: 'var(--skill-accent-fg)',
-              }}
-            >
-              <IconBolt size={12} className="shrink-0" />
-              {lastRouteEvent.phase === 'architect_planning' && lastRouteEvent.architectModelId ? (
-                <span>
-                  大脑 <strong className="font-mono font-medium">{lastRouteEvent.architectModelId}</strong> 正在定盘…
-                </span>
-              ) : lastRouteEvent.phase === 'architect_ready' && lastRouteEvent.architectModelId ? (
-                <span>
-                  大脑 <strong className="font-mono font-medium">{lastRouteEvent.architectModelId}</strong> 定盘 →{' '}
-                  <strong className="font-mono font-medium">{lastRouteEvent.modelId}</strong> 执行
-                </span>
-              ) : lastRouteEvent.phase === 'escalated' ? (
-                <span>
-                  {lastRouteEvent.reason} → <strong className="font-mono font-medium">{lastRouteEvent.modelId}</strong>
-                </span>
-              ) : (
-                <span>
-                  {lastRouteEvent.reason} → <strong className="font-mono font-medium">{lastRouteEvent.modelId}</strong>
-                </span>
-              )}
-              {typeof lastRouteEvent.estimatedSavingsPct === 'number' && lastRouteEvent.estimatedSavingsPct > 0 && (
-                <span
-                  className="rounded-full px-1.5 py-[0.5px] font-mono text-[10.5px] font-medium"
-                  style={{ background: 'var(--bg-surface)', color: 'var(--status-ok-fg)' }}
-                >
-                  省 {lastRouteEvent.estimatedSavingsPct}%
-                </span>
-              )}
-            </div>
-          </div>
-        )}
+        <TurnUsage
+          key={latestUserTime}
+          route={lastRouteEvent} receipt={snapshot?.receipt} running={!!snapshot?.isRunning}
+        />
 
         {/* 正在流式输出 */}
-        {snapshot?.isRunning && (
+        {snapshot?.isRunning && !pendingApproval && lastRouteEvent?.phase !== 'architect_planning' && (
           <div data-testid="streaming-turn" className="flex flex-col gap-2">
             <CollapsibleThinking text={streamingThinking} streaming />
             {streamingText ? (
@@ -795,49 +720,7 @@ export function Timeline() {
           </div>
         )}
 
-        {/* 审批卡片（仅当用户在设置切回非全自动模式时出现） */}
-        {pendingApproval && (
-          <div
-            data-testid="approval-card"
-            className="rounded-[14px] p-4"
-            style={{
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-strong)',
-              boxShadow: 'var(--shadow-popover)',
-            }}
-          >
-            <div className="mb-1 text-[13px] font-medium" style={{ color: 'var(--text-primary)' }}>
-              需要确认 · {pendingApproval.request.toolName}
-            </div>
-            <div className="mb-3.5 font-mono text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-              {JSON.stringify(pendingApproval.request.args)}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void resolveApproval('allow-once')}
-                className="yw-transition yw-btn-primary cursor-pointer rounded-[8px] px-3 py-1.5 text-[12px] font-medium"
-              >
-                允许本次
-              </button>
-              <button
-                type="button"
-                onClick={() => void resolveApproval('allow-session')}
-                className="yw-transition yw-btn-secondary cursor-pointer rounded-[8px] px-3 py-1.5 text-[12px]"
-              >
-                本会话允许
-              </button>
-              <button
-                type="button"
-                onClick={() => void resolveApproval('deny')}
-                className="yw-transition yw-ghost cursor-pointer rounded-[8px] px-3 py-1.5 text-[12px]"
-                style={{ color: 'var(--status-err-fg)' }}
-              >
-                拒绝
-              </button>
-            </div>
-          </div>
-        )}
+        {pendingApproval && <ApprovalCard key={pendingApproval.request.toolCallId} request={pendingApproval.request} />}
 
         {canContinue && (
           <div>
@@ -847,12 +730,13 @@ export function Timeline() {
               onClick={() => void continueThread()}
               className="yw-transition yw-btn-secondary cursor-pointer rounded-[9px] px-3.5 py-1.5 text-[12.5px]"
             >
-              继续执行
+              {snapshot?.receipt?.stopReason === 'error' ? '重试任务' :
+                snapshot?.receipt?.pendingVerification && snapshot.receipt.stopReason === 'stop' ? '继续核查' : '继续执行'}
             </button>
           </div>
         )}
 
-        <div ref={bottomRef} />
+
       </div>
 
       {/* 极简全屏毛玻璃大图预览灯箱 */}
