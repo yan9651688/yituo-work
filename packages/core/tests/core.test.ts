@@ -751,6 +751,29 @@ function makeDeepSeekSse(content: string, opts?: { reasoning?: string; toolCalls
 }
 
 describe('路线 C：pi-ai 三厂商原生协议接入与同模型多令牌热切零损', () => {
+  it.each([
+    ['claude-sonnet-4-6', 'off', undefined, { type: 'disabled' }],
+    ['claude-sonnet-4-6', 'high', 400, { type: 'disabled' }],
+    ['claude-sonnet-4-6', 'off', 120, { type: 'disabled' }],
+    ['claude-sonnet-4-6', 'high', undefined, { type: 'enabled', budget_tokens: 8192 }],
+    ['other-messages-model', 'off', 400, undefined],
+  ] as const)('%s 在 %s 和输出上限 %s 下显式遵守思考预算', async (id, thinkingLevel, maxOutputTokens, expected) => {
+    let body: Record<string, unknown> = {}
+    await streamModel({
+      binding: { model: { ...CLAUDE_MODEL, id }, token: DUMMY_TOKEN, thinkingLevel },
+      messages: [{ role: 'user', content: '你好', timestamp: 1 }],
+      tools: [],
+      maxOutputTokens,
+      fetchImpl: async (_input, init) => {
+        body = JSON.parse(String(init?.body))
+        return sseResponse('event: message_stop\ndata: {"type":"message_stop"}\n\n')
+      },
+    })
+    expect(body.model).toBe(id)
+    expect(body.thinking).toEqual(expected)
+    if (maxOutputTokens) expect(body.max_tokens).toBe(maxOutputTokens)
+  })
+
   it('Codex / Claude / DeepSeek 走 pi-ai 原生适配器满足全部易拓网关协议约束', async () => {
     const captured: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = []
 

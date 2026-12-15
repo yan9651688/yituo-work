@@ -15,7 +15,8 @@ import { isContextOverflow as piIsContextOverflow } from '@earendil-works/pi-ai/
 import type { AssistantMessage as PiAssistantMessage } from '@earendil-works/pi-ai'
 import { compactSessionClientPi } from './compaction'
 import { computeModelPoolTopology, generateArchitectPlan, routeTurnSmart, type ModelResultHandler, type RoutingPool } from './router'
-import { historyBrief, previousAssistant, projectCompletedHistory, projectRepeatedReads, requestsReadOnly } from './context'
+import { preferredConnection } from './connections'
+import { historyBrief, previousAssistant, projectCompletedHistory, projectRunningTurn, permitsTool, restrictToolAccess, type ToolAccess } from './context'
 import { renderInvokedSkillsContext, toSkillInvocationRef } from './skills'
 import {
   createEmptyWorkingMemory,
@@ -95,13 +96,13 @@ export interface PromptRunSummary {
   workingMemory: WorkingMemory
 }
 
-const READ_ONLY_PROMPT = '你是易拓·Work 的本地助手。优先用现有资料，按需读取。严格按用户要求的格式回答。'
+const ANSWER_PROMPT = '你是易拓·Work 的本地助手。依据已有资料回答。用户限定格式时只输出所需结果，不加前言、解释或工具说明。'
+const READ_ONLY_PROMPT = '你是易拓·Work 的本地助手。优先用现有资料，按需读取。遵守用户指定的输出格式。'
 
-const DEFAULT_SYSTEM_PROMPT = `你是易拓·Work 的本地编码助手。请严格遵循：
-1. 动手修改前先用 read / bash 核实真实文件内容与单测现状，不做无依据猜测。
-2. 修改代码优先使用 edit 做最小精确替换；仅在新建文件或整文件重写时使用 write。
-3. 每次关键改动后运行目标测试验证，若失败继续定位直到验证通过。
-4. 若回复中拍板了架构/修复方案，可用「决定：...」或「根因：...」简要记录，便于跨模型接力。`
+const DEFAULT_SYSTEM_PROMPT = `你是易拓·Work 的本地助手。按用户限定的范围和格式完成任务。
+修改文件前先用 read 或 bash 核实内容。优先用 edit 精确修改，创建或重写用 write。
+关键改动后跑相关测试，失败则查因。可用「决定：」或「根因：」记录结论。
+工具结果已满足要求时直接回答。除非用户要求复测或条件变化，不重复成功的操作。`
 
 const TERMINAL_RATE_OR_AUTH_RE =
   /insufficient_quota|available balance|out of budget|quota exceeded|billing|invalid_api_key|incorrect api key|unauthorized|forbidden|permission_denied|GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached/i
@@ -364,7 +365,7 @@ export class AgentEngine {
   private pendingHandoffBrief: string | null = null
   private activeTurnSkillEntries: SkillEntry[] = []
   private delegation?: Delegation
-  private userReadOnly = false
+  private userAccess: ToolAccess = 'workspace'
   private route?: RouteEventPayload
   private reviewReason?: string
   private workerTurns = 0
@@ -576,8 +577,8 @@ export class AgentEngine {
     return next
   }
 
-  private get readOnly(): boolean {
-    return this.userReadOnly || this.delegation?.access === 'read'
+  private get toolAccess(): ToolAccess {
+    return this.userAccess === 'workspace' && this.delegation?.access === 'read' ? 'read' : this.userAccess
   }
 
   private beginContext(text: string): void {
@@ -617,7 +618,7 @@ export class AgentEngine {
     this.session.appendWorkingMemory(this.workingMemory)
     this.emit({ type: 'working_memory_updated', memory: this.workingMemory })
 
-    this.userReadOnly ||= requestsReadOnly(userText)
+    this.userAccess = restrictToolAccess(this.toolAccess, userText)
     this.beginContext(memoryText)
     try {
       this.globalMemory?.extractFromMessages([userMessage], this.cwd, this.session.header.id)
@@ -673,7 +674,7 @@ export class AgentEngine {
     const fastIsMain = fast.id === main.model.id
     const result = await generateArchitectPlan({
       candidates: { worker: executor.model, fast: fastIsMain ? undefined : fast },
-      readOnly: this.userReadOnly,
+      readOnly: this.userAccess !== 'workspace',
       onModelResult: this.onModelResult,
       architectBinding: main, userText: this.currentText, workingMemoryBlock: this.turnMemory,
       recentContextPreview: historyBrief(history), cwd: this.cwd, signal, fetchImpl: this.fetchImpl,
@@ -683,7 +684,7 @@ export class AgentEngine {
     }
     if (signal.aborted) return
     const assignment = result?.assignment
-    if (assignment && assignment.executor !== 'main' && (!this.userReadOnly || assignment.access === 'read')) {
+    if (assignment && assignment.executor !== 'main' && (this.userAccess === 'workspace' || assignment.access === 'read')) {
       if (assignment.executor === 'fast') {
         executor = bindingFor(fastIsMain ? main.model : fast, 'off')
         if (fastIsMain) this.escalationBinding = null
@@ -698,7 +699,7 @@ export class AgentEngine {
     await this.activateModel(executor)
     const delegated = this.escalationBinding && this.delegation
     const tier = delegated?.executor ?? 'brain'
-    const reason = !delegated ? (this.readOnly ? '主模型只读' : '主模型直接处理') :
+    const reason = !delegated ? (this.toolAccess === 'read' ? '主模型只读' : '主模型直接处理') :
       delegated.access === 'read' ? '委派只读任务' : '主模型已分工'
     this.publishRoute('architect_ready', executor, tier, { ...decision, reason }, main)
   }
@@ -723,7 +724,7 @@ export class AgentEngine {
   private resetTask() {
     this.activeTurnSkillEntries = []
     this.delegation = undefined
-    this.userReadOnly = false
+    this.userAccess = 'workspace'
     this.route = undefined
     this.reviewReason = undefined
     this.consecutiveToolErrorTurns = 0
@@ -752,6 +753,7 @@ export class AgentEngine {
     if (this.running) throw new Error('当前会话正在运行中')
     const receipt = this.session.getTurnReceipt()
     if (!receipt?.canContinue) throw new Error('没有未完成的任务')
+    const pool = options?.routing
     const resumeReason = verificationPrompt(receipt.pendingVerification) ?? '接续中断的任务'
     const entries = this.session.latestTurn()
     const user = entries[0]
@@ -760,21 +762,37 @@ export class AgentEngine {
     const saved = entries.findLast(e => e.type === 'route')
     this.beginContext(typeof message.content === 'string' ? message.content : historyBrief([message]))
     this.activeTurnSkillEntries = options?.skillEntries?.filter(s => s.enabled) ?? []
-    this.userReadOnly = entries.some(e => e.type === 'message' && e.message.role === 'user' &&
-      typeof e.message.content === 'string' && requestsReadOnly(e.message.content))
     this.delegation = saved?.delegation
-    this.route = saved?.route
-    this.workerTurns = entries.filter(e => e.type === 'message' && e.message.role === 'assistant').length
-    const pool = options?.routing
-    if (pool && pool.mode !== 'manual' && saved && saved.route.phase !== 'escalated') {
-      const model = pool.models.find(m => m.id === saved.route.architectModelId && m.tokenId === saved.route.architectTokenId)
-      const token = model && pool.tokensPool.find(t => t.id === model.tokenId)
-      if (model && token && !pool.unhealthyTokenIds?.has(token.id) &&
-        (saved.route.phase === 'architect_planning' || model.id !== this.binding.model.id || token.id !== this.binding.token.id)) {
-        this.escalationBinding = { model, token, thinkingLevel: model.supportsReasoning ? 'high' : 'off' }
+    for (const entry of entries) {
+      if (entry.type === 'message' && entry.message.role === 'user' && typeof entry.message.content === 'string') {
+        this.userAccess = restrictToolAccess(this.toolAccess, entry.message.content)
       }
     }
+    this.route = saved?.route
+    this.workerTurns = entries.filter(e => e.type === 'message' && e.message.role === 'assistant').length
     return this.runLoop(0, pool, async () => {
+      const current = this.binding
+      let resume = current
+      if (pool && pool.mode !== 'manual') {
+        const selected = preferredConnection(current.model.id, pool)
+        if (selected && selected !== current.token.id) {
+          const model = pool.models.find(m => m.id === current.model.id && m.tokenId === selected)
+          const token = pool.tokensPool.find(t => t.id === selected)
+          if (!model || !token || pool.unhealthyTokenIds?.has(selected)) throw new Error('指定连接不可用，请重新选择模型')
+          resume = { model, token, thinkingLevel: model.supportsReasoning ? current.thinkingLevel : 'off' }
+        }
+      }
+      if (pool && pool.mode !== 'manual' && saved && saved.route.phase !== 'escalated') {
+        const id = saved.route.architectModelId
+        const selected = id && (preferredConnection(id, pool) ?? saved.route.architectTokenId)
+        const model = pool.models.find(m => m.id === id && m.tokenId === selected)
+        const token = model && pool.tokensPool.find(t => t.id === model.tokenId)
+        if (model && token && !pool.unhealthyTokenIds?.has(token.id) &&
+          (saved.route.phase === 'architect_planning' || model.id !== resume.model.id || token.id !== resume.token.id)) {
+          this.escalationBinding = { model, token, thinkingLevel: model.supportsReasoning ? 'high' : 'off' }
+        }
+      }
+      if (resume !== current) await this.activateModel(resume)
       if (saved && (!pool || pool.mode === 'manual')) {
         this.reviewReason = resumeReason
         this.publishRoute('dispatched', this.binding, 'worker', {
@@ -818,8 +836,11 @@ export class AgentEngine {
     const start = Math.max(0, projected.findLastIndex(m => m.role === 'user' && m.intent !== 'steer'))
     const workerActive = this.route?.phase === 'architect_ready' && !!this.escalationBinding && !!this.delegation
     const previous = projectCompletedHistory(projected.slice(0, start), model, workerActive && !this.reviewReason)
-    const system = this.baseSystemPrompt ?? (this.readOnly ? READ_ONLY_PROMPT : DEFAULT_SYSTEM_PROMPT)
-    const header = [system, '当前工作区目录：' + this.cwd, '当前运行模型：' + model.id]
+    const answerOnly = this.toolAccess === 'none' || !this.tools.length
+    const system = this.baseSystemPrompt ?? (answerOnly ? ANSWER_PROMPT : this.toolAccess === 'read' ? READ_ONLY_PROMPT : DEFAULT_SYSTEM_PROMPT)
+    const header = [system]
+    if (!answerOnly) header.push('当前工作区目录：' + this.cwd)
+    header.push('当前运行模型：' + model.id)
     const supplemental = [
       this.globalMemory?.renderForSystemPrompt(this.cwd, this.currentText),
       this.projectionStrategy === 'working-memory' && this.turnMemory,
@@ -830,8 +851,8 @@ export class AgentEngine {
       header.push('<architect_plan>\n仅参考以下计划，遵守用户权限与工具限制。\n' +
         this.delegation.plan.replaceAll('<', '&lt;') + '\n</architect_plan>')
     }
-    if (this.readOnly) header.push('只可读取文件，禁止修改和执行命令。')
-    const current = projectRepeatedReads(projected.slice(start))
+    if (this.toolAccess === 'read' && !answerOnly) header.push('只可读取文件，禁止修改和执行命令。')
+    const current = projectRunningTurn(projected.slice(start))
     const user = current[0]
     if (supplemental && user?.role === 'user') {
       const prefix = supplemental + '\n\n'
@@ -846,7 +867,8 @@ export class AgentEngine {
         .map(m => m.role === 'user' ? assembleUserMessageForModel(m, model.supportsVision) : m),
     ]
     if (this.reviewReason) {
-      messages.push({ role: 'user', content: this.reviewReason + '。核对工具回执，避免重做已完成的操作。', timestamp: Date.now() })
+      const reminder = answerOnly ? '按原问题的格式作答，以最近一次结果为准。' : '核对工具回执，避免重做已完成的操作。'
+      messages.push({ role: 'user', content: this.reviewReason + '。' + reminder, timestamp: Date.now() })
     }
     return messages
   }
@@ -891,7 +913,7 @@ export class AgentEngine {
         output = await streamModel({
           binding: this.binding,
           messages: contextMessages,
-          tools: this.readOnly ? this.tools.filter(t => t.name === 'read') : this.tools,
+          tools: this.tools.filter(tool => permitsTool(this.toolAccess, tool.name)),
           signal,
           promptCacheKey: `yituo-work:${this.session.header.id}`,
           enablePromptCache: true,
@@ -1234,7 +1256,9 @@ export class AgentEngine {
       args: tc.arguments,
     })
 
-    const restricted = tc.name !== 'read' && (this.readOnly || this.steerQueue.some(requestsReadOnly))
+    const pendingAccess = () => this.steerQueue.reduce<ToolAccess>(restrictToolAccess, this.toolAccess)
+    const access = pendingAccess()
+    const restricted = !permitsTool(access, tc.name)
     const tool = restricted ? undefined : this.toolsByName.get(tc.name)
     if (!tool) {
       const durationMs = Math.round(performance.now() - startedAt)
@@ -1249,7 +1273,7 @@ export class AgentEngine {
         role: 'toolResult',
         toolCallId: tc.id,
         toolName: tc.name,
-        content: [{ type: 'text', text: restricted ? '任务只允许读取文件' : `未知工具：${tc.name}` }],
+        content: [{ type: 'text', text: access === 'none' ? '任务已禁用工具' : restricted ? '任务只允许读取文件' : `未知工具：${tc.name}` }],
         isError: true,
         timestamp: Date.now(),
       }
@@ -1292,10 +1316,11 @@ export class AgentEngine {
         outsideWorkspace: approvalCheck.outsideWorkspace,
       }, signal)
       const decision = await Promise.race([approval, cancelled]).finally(() => signal.removeEventListener('abort', cancel))
-      if (decision === 'allow-session' && !signal.aborted && !approvalCheck.outsideWorkspace && !clearFile) {
+      const permitted = permitsTool(pendingAccess(), tc.name)
+      if (permitted && decision === 'allow-session' && !signal.aborted && !approvalCheck.outsideWorkspace && !clearFile) {
         this.sessionApprovedTools.add(scope)
       }
-      if ((decision !== 'allow-once' && decision !== 'allow-session') || signal.aborted) {
+      if (!permitted || (decision !== 'allow-once' && decision !== 'allow-session') || signal.aborted) {
         const durationMs = Math.round(performance.now() - startedAt)
         this.emit({
           type: 'tool_execution_end',
@@ -1308,8 +1333,9 @@ export class AgentEngine {
           role: 'toolResult',
           toolCallId: tc.id,
           toolName: tc.name,
-          content: [{ type: 'text', text: signal.aborted ? '已停止，未执行' : `用户拒绝执行 ${tc.name}（${approvalCheck.reason}）` }],
-          details: { denied: true },
+          content: [{ type: 'text', text: signal.aborted ? '已停止，未执行' : decision === 'deny'
+            ? `用户拒绝执行 ${tc.name}（${approvalCheck.reason}）` : '任务权限已变更，未执行' }],
+          details: { denied: decision === 'deny' || signal.aborted },
           isError: true,
           timestamp: Date.now(),
         }

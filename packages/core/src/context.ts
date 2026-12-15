@@ -12,6 +12,26 @@ export function requestsReadOnly(text: string): boolean {
   return /(?:^|[。！？!?，,；;\n])[ \t]*(?:只读(?:模式)?|read[ -]only)(?=[ \t]*(?:$|[。！？!?，,；;：:.\r\n]))/i.test(prose)
 }
 
+export type ToolAccess = 'workspace' | 'read' | 'none'
+
+export function restrictToolAccess(access: ToolAccess, text: string): ToolAccess {
+  if (access === 'none') return access
+  const readOnly = access === 'read' || requestsReadOnly(text)
+  const prose = text.replace(/```[\s\S]*?(?:```|$)/g, ' ')
+  const parts = prose.split(/[。！？!?，,；;：:.\r\n]/)
+  const disabled = parts.some(part => {
+    const directive = part.trim()
+    if (/^(?:请)?(?:不(?:要|得|再)?|禁止|无需)(?:使用|调用|用)(?:任何)?工具$/.test(directive) ||
+        /^(?:please )?(?:no tools|(?:do not|don't|never) (?:use|call) (?:any )?tools)$/i.test(directive)) return true
+    return readOnly && /^(?:请)?(?:不(?:要|得|再)?|禁止|无需)(?:读|读取|访问)(?:任何)?文件$/.test(directive)
+  })
+  return disabled ? 'none' : readOnly ? 'read' : 'workspace'
+}
+
+export function permitsTool(access: ToolAccess, name: string): boolean {
+  return access === 'workspace' || (access === 'read' && name === 'read')
+}
+
 export function previousAssistant(messages: readonly CanonicalMessage[]): AssistantMessage | undefined {
   return messages.findLast((m): m is AssistantMessage =>
     m.role === 'assistant' && m.stopReason !== 'aborted' && m.stopReason !== 'error')
@@ -72,13 +92,35 @@ export function projectRepeatedReads(messages: readonly CanonicalMessage[]): Can
       }
       continue
     }
-    if (latest.get(key) === block.text) {
+    const prior = latest.get(key)
+    if (prior === block.text) {
       result[index] = { ...message, content: [{ type: 'text', text: '[同一位置，内容与前次读取相同]' }] }
     } else {
+      if (prior !== undefined) {
+        result[index] = { ...message, content: [{ type: 'text', text: '[同一位置，本次读取有变化]\n' + block.text }] }
+      }
       latest.set(key, block.text)
     }
   }
   return result
+}
+
+/** Expose the command status to the model without rewriting saved stdout. */
+export function projectRunningTurn(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
+  let lastSuccess: string | undefined
+  return projectRepeatedReads(messages).map(message => {
+    if (message.role === 'assistant') return message
+    const previous = lastSuccess
+    lastSuccess = undefined
+    if (message.role !== 'toolResult' || message.toolName !== 'bash') return message
+    const { exitCode, command } = message.details ?? {}
+    const [output] = message.content
+    if (typeof exitCode !== 'number' || message.content.length !== 1 || output?.type !== 'text') return message
+    if (!message.isError && exitCode === 0 && typeof command === 'string') lastSuccess = command
+    const repeated = lastSuccess && lastSuccess === previous
+    const hint = repeated ? '，已连续成功，按用户要求决定是否还需重跑' : ''
+    return { ...message, content: [{ type: 'text', text: `[命令已结束 exit=${exitCode}${hint}]\n${output.text}` }] }
+  })
 }
 
 export function projectCompletedHistory(

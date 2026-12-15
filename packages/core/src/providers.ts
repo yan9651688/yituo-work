@@ -618,6 +618,8 @@ async function streamAnthropicMessages(opts: StreamModelOptions): Promise<Stream
   const budget = opts.maxOutputTokens ? 0 : mapThinkingToAnthropicBudget(binding.thinkingLevel)
   const maxTokens = opts.maxOutputTokens ?? budget + 4096
   const enableCache = opts.enablePromptCache !== false
+  // pi-ai 用 off: null 省略 thinking。Sonnet 4.6 的短规划对照中，省略时三次触顶，显式关闭均完成。
+  const explicitOff = /(?:^|\/)claude-sonnet-4[-.]6(?:-\d{8})?$/i.test(binding.model.id)
 
   const piModel: PiModel<'anthropic-messages'> = {
     id: binding.model.id,
@@ -628,7 +630,7 @@ async function streamAnthropicMessages(opts: StreamModelOptions): Promise<Stream
     baseUrl: origin,
     reasoning: binding.model.supportsReasoning,
     input: binding.model.supportsVision ? ['text', 'image'] : ['text'],
-    thinkingLevelMap: { off: null },
+    thinkingLevelMap: explicitOff ? undefined : { off: null },
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: binding.model.contextWindow,
     maxTokens,

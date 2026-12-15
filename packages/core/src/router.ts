@@ -1,3 +1,4 @@
+import { matchesConnection, type TopologyOptions } from './connections'
 import {
   estimateTurnCostLocal,
   effectiveUnitPrice,
@@ -99,39 +100,28 @@ export function scoreModelCapability(model: ModelDescriptor): number {
   return 58
 }
 
-export interface TopologyOptions {
-  preferredBrainModelId?: string
-  preferredBrainTokenId?: string
-  preferredHelperModelId?: string
-  unhealthyTokenIds?: ReadonlySet<string>
-}
-
 /** 从用户多令牌池与实时价格表动态构建「大脑 / 反射分流 / 主力执行 / 视觉兜底」拓扑 */
 export function computeModelPoolTopology(
   models: readonly ModelDescriptor[],
   catalog: PricingCatalog,
   options?: TopologyOptions,
 ): ModelPoolTopology {
-  if (models.length === 0) {
+  const candidates = models.filter(model => matchesConnection(model, options))
+  if (candidates.length === 0) {
     return { isHeterogeneous: false, healthyModelCount: 0 }
   }
 
   const unhealthy = options?.unhealthyTokenIds
   const healthy = unhealthy && unhealthy.size > 0
-    ? models.filter((m) => !unhealthy.has(m.tokenId))
-    : [...models]
+    ? candidates.filter((m) => !unhealthy.has(m.tokenId))
+    : candidates
   // 若全部令牌均在熔断期，放行全集做半开自愈，避免彻底无模型可用
-  const pool = healthy.length > 0 ? healthy : [...models]
+  const pool = healthy.length > 0 ? healthy : candidates
 
   // 保留用户选定的主模型，同能力时优先使用折后价较低的连接。
   let brain: ModelDescriptor | undefined
   if (options?.preferredBrainModelId) {
-    brain =
-      pool.find(
-        (m) =>
-          m.id === options.preferredBrainModelId &&
-          (!options.preferredBrainTokenId || m.tokenId === options.preferredBrainTokenId),
-      ) ?? pool.find((m) => m.id === options.preferredBrainModelId)
+    brain = pool.find(m => m.id === options.preferredBrainModelId)
   }
   if (!brain) {
     const byCap = [...pool].sort((a, b) => {
@@ -144,7 +134,9 @@ export function computeModelPoolTopology(
 
   const ceiling = effectiveUnitPrice(brain!, catalog)
   const affordable = pool.filter(m => effectiveUnitPrice(m, catalog) <= ceiling)
-  const dispatcher = selectCheapHelperModel(affordable, catalog, options?.preferredHelperModelId) ?? brain
+  const dispatcher = selectCheapHelperModel(
+    affordable, catalog, options?.preferredHelperModelId, options?.preferredHelperTokenId,
+  ) ?? selectCheapHelperModel(affordable, catalog) ?? brain
 
   const workerPool = affordable.filter(m => m.id !== brain!.id && scoreModelCapability(m) >= 62)
   let worker = brain
@@ -235,7 +227,7 @@ function savesAfterPlanning(input: RouteTurnInput, brain: ModelDescriptor, worke
 function preferWarmModel(input: RouteTurnInput, candidate: ModelDescriptor): ModelDescriptor | undefined {
   const last = input.lastAssistantModel
   if (!last || estimateMessagesTokens(input.history) < 4000) return
-  const matches = input.models.filter(m => m.vendor === last.vendor && m.id === last.modelId)
+  const matches = input.models.filter(m => m.vendor === last.vendor && m.id === last.modelId && matchesConnection(m, input))
   if (!last.tokenId && matches.length !== 1) return
   const warm = matches.find(m => (!last.tokenId || last.tokenId === m.tokenId) && !input.unhealthyTokenIds?.has(m.tokenId))
   if (!warm) return
@@ -267,6 +259,7 @@ export function routeTurnLocal(input: RouteTurnInput): {
     },
   })
   if (mode === 'manual') return pick(currentModel, 'worker', 'manual', '指定模型', currentThinking)
+  if (!topology.brain) throw new Error('指定连接不可用，请重新选择模型')
   if (input.attachments?.some(a => a.kind === 'image')) {
     const vision = mode === 'brain-collab' && brain.supportsVision ? brain :
       worker.supportsVision ? worker : topology.visionFallback ?? brain

@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const ROOT = resolve(__dirname, '..')
-const RELEASE_DIR = join(ROOT, 'release')
+const RELEASE_DIR = resolve(ROOT, process.env.YITUO_RELEASE_DIR || 'release')
 const DOWNLOAD_PREFIX = '/downloads/yituo-ai/work/'
 const DEFAULT_RELEASE_NOTES =
-  '主模型可按任务委派，逐次查看用量。支持跨模型接续、会话归档与恢复。全局与项目记忆可确认、编辑、撤销或暂停。'
+  '换模型接着做。主模型按需委派，同名模型可指定连接。不用工具时精简请求，长对话可查原文。全局与项目记忆分开管理。'
 
 interface ReleaseManifest {
   version: string
@@ -21,6 +21,7 @@ interface ReleaseManifest {
     size: number
     dmg: string
     dmg_size: number
+    dmg_sha512: string
   }
   win: {
     url: string
@@ -36,7 +37,7 @@ function formatLocalDate(date = new Date()): string {
   return `${year}-${month}-${day}`
 }
 
-async function computeFileDigest(filePath: string): Promise<{ size: number; sha512: string }> {
+async function computeFileDigest(filePath: string) {
   if (!existsSync(filePath)) {
     throw new Error(`缺少发布产物文件：${filePath}`)
   }
@@ -46,15 +47,20 @@ async function computeFileDigest(filePath: string): Promise<{ size: number; sha5
   }
 
   const hash = createHash('sha512')
+  const sha256 = createHash('sha256')
   await new Promise<void>((resolvePromise, rejectPromise) => {
     const stream = createReadStream(filePath)
-    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('data', (chunk) => {
+      hash.update(chunk)
+      sha256.update(chunk)
+    })
     stream.on('error', rejectPromise)
     stream.on('end', resolvePromise)
   })
 
   return {
     size: st.size,
+    sha256: sha256.digest('hex'),
     sha512: hash.digest('hex').toLowerCase(),
   }
 }
@@ -87,6 +93,7 @@ async function main(): Promise<void> {
       size: macZip.size,
       dmg: `${DOWNLOAD_PREFIX}${macDmgName}`,
       dmg_size: macDmg.size,
+      dmg_sha512: macDmg.sha512,
     },
     win: {
       url: `${DOWNLOAD_PREFIX}${winExeName}`,
@@ -96,6 +103,12 @@ async function main(): Promise<void> {
   }
 
   const outputPath = join(RELEASE_DIR, 'latest.json')
+  const checksums = [
+    `${macDmg.sha256}  ${macDmgName}`,
+    `${macZip.sha256}  ${macZipName}`,
+    `${winExe.sha256}  ${winExeName}`,
+  ].join('\n')
+  writeFileSync(join(RELEASE_DIR, 'SHA256SUMS.txt'), checksums + '\n', 'utf8')
   writeFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
   console.log(`Generated ${outputPath}`)
   console.log(JSON.stringify(manifest, null, 2))

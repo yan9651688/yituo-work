@@ -207,7 +207,11 @@ export function selectCheapHelperModel(
   models: readonly ModelDescriptor[],
   catalog: PricingCatalog,
   preferredModelId?: string,
+  preferredTokenId?: string,
 ): ModelDescriptor | undefined {
+  if (preferredModelId && preferredTokenId) {
+    return models.find(m => m.id === preferredModelId && m.tokenId === preferredTokenId)
+  }
   if (models.length === 0) return undefined
   const ranked = [...models].sort((a, b) => effectiveUnitPrice(a, catalog) - effectiveUnitPrice(b, catalog))
   if (preferredModelId) {

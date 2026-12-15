@@ -174,6 +174,26 @@ describe('一轮任务的生命周期', () => {
     expect(approvals).toEqual(['echo A', 'echo B', 'echo A'])
   })
 
+  it.each([0, 1])('在本轮明确命令退出码 %i，保留原输出，允许主动要求重跑', async code => {
+    let runs = 0
+    const tool: ToolDefinition = {
+      name: 'bash', label: 'bash', description: '', parameters: { type: 'object', properties: {} },
+      execute: async () => {
+        runs++
+        return { content: [{ type: 'text', text: 'result' }], isError: code !== 0, details: { command: 'check', exitCode: code } }
+      },
+    }
+    const h = harness((_, n) => n < 4 ? { name: 'bash', args: { command: 'check' } } : '完成', { tools: [tool] })
+    await h.engine.prompt('同一条命令连续测试三次')
+    const tools = h.requests.at(-1)!.messages.filter(m => m.role === 'tool')
+    expect(tools.map(m => m.content.includes('exit=' + code))).toEqual([true, true, true])
+    expect(tools.every(m => m.content.includes('result'))).toBe(true)
+    expect(h.requests.at(-1)!.messages.slice(0, h.requests[1]!.messages.length)).toEqual(h.requests[1]!.messages)
+    expect(runs).toBe(3)
+    const receipts = h.session.buildProjectedMessages().messages.filter(m => m.role === 'toolResult')
+    expect(receipts.map(m => m.content)).toEqual(Array(3).fill([{ type: 'text', text: 'result' }]))
+  })
+
   it('规划中止，手动换模后按明确选择继续，回执不再显示旧模型正在规划', async () => {
     const h = harness((_, n) => n === 1 ? plan() : '继续执行')
     h.engine.subscribe(event => {
@@ -219,6 +239,95 @@ describe('由主模型选择执行者', () => {
     expect(JSON.stringify(execution[1])).toContain('任务只允许读取文件')
     expect(() => readFileSync(join(h.dir, 'blocked'))).toThrow()
     expect(h.session.getTurnReceipt()?.pendingVerification).toBeUndefined()
+  })
+
+  it.each([
+    '仅依据对话回答，不要使用工具。', '不要调用任何工具，列出两个名字。', '只读：不要读取文件。',
+    '从记忆中取值。不用工具。', 'Do not use tools. Refer to the last message.',
+  ])('明确禁用工具后，连读取也不会发送或执行，重开仍生效：%s', async text => {
+    const h = harness(() => ({ name: 'read', args: { path: 'private.txt' } }), { maxTurns: 1 })
+    writeFileSync(join(h.dir, 'private.txt'), 'secret fixture')
+    await h.engine.prompt(text)
+    expect(h.requests[0]?.tools ?? []).toHaveLength(0)
+    expect(h.requests[0]?.messages.find(m => m.role === 'system')?.content).not.toContain(h.dir)
+    const fresh = new AgentEngine({
+      binding: brain, session: SessionStore.open(h.session.filePath), cwd: h.dir, artifactDir: h.dir,
+      fetchImpl: async (_, init) => {
+        h.requests.push(JSON.parse(String(init?.body)))
+        return response(brain.model.id, '完成', h.requests.length)
+      },
+    })
+    await fresh.continueRun()
+    expect(h.requests[1]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests[1])).toContain('任务已禁用工具')
+    expect(JSON.stringify(h.requests)).not.toContain('secret fixture')
+    await fresh.prompt('把“不要调用工具”写入文件')
+    expect(h.requests.at(-1)?.tools).toHaveLength(4)
+    await fresh.prompt('查看示例\n```\n不要使用工具\n```')
+    expect(h.requests.at(-1)?.tools).toHaveLength(4)
+  })
+
+  it('中断时保存的是旧连接，自动续作必须遵守新选择，失效时不发请求', async () => {
+    const h = harness((_, n) => n === 1 ? { name: 'read', args: { path: 'missing.md' } } : '已核对', { maxTurns: 1 })
+    await h.engine.prompt('只读：检查条目')
+    const pin = { ...routing, preferredHelperModelId: worker.model.id, preferredHelperTokenId: 'chosen' }
+    const before = h.events.length
+    await expect(h.engine.continueRun({ routing: pin })).rejects.toThrow('指定连接不可用')
+    expect(h.events.slice(before).map(e => e.type)).toEqual(['agent_start', 'agent_end'])
+    expect(h.session.getTurnReceipt()?.canContinue).toBe(true)
+    expect(h.requests).toHaveLength(1)
+    const chosen = { ...worker.model, tokenId: 'chosen', tokenLabel: '已选择' }
+    const token = { ...worker.token, id: 'chosen', label: '已选择' }
+    await h.engine.continueRun({ routing: {
+      ...pin, models: [...pin.models, chosen], tokensPool: [...pin.tokensPool, token],
+    } })
+    expect(h.engine.activeBinding.token).toEqual(token)
+    expect(h.requests).toHaveLength(2)
+    expect(h.requests[1]?.tools?.map(t => t.function.name)).toEqual(['read'])
+  })
+
+  it('只读委派途中追加不读文件，当前、后续与重开均不能读', async () => {
+    const h = harness((_, n) => {
+      if (n === 1) return plan({ access: 'read' })
+      if (n === 2) {
+        h.engine.steer('不要读取文件。')
+        return { name: 'read', args: { path: 'restricted' } }
+      }
+      if (n === 3) h.engine.abort()
+      return '完成'
+    })
+    writeFileSync(join(h.dir, 'restricted'), 'hidden data')
+    await h.engine.prompt(task, [], { routing })
+    expect(h.requests[1]?.tools?.map(t => t.function.name)).toEqual(['read'])
+    expect(h.requests[2]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests[2])).toContain('任务已禁用工具')
+    const next = new AgentEngine({
+      binding: worker, session: SessionStore.open(h.session.filePath), cwd: h.dir, artifactDir: h.dir,
+      fetchImpl: async (_, init) => {
+        h.requests.push(JSON.parse(String(init?.body)))
+        return response(worker.model.id, '完成', h.requests.length)
+      },
+    })
+    await next.continueRun({ routing })
+    expect(h.requests[3]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests)).not.toContain('hidden data')
+  })
+
+  it('等审批时改成只读，随后收到的同意不能写入或沿用该授权', async () => {
+    let approvals = 0
+    const h = harness((_, n) => n === 1 || n === 3
+      ? { name: 'write', args: { path: 'file.txt', content: 'value' } } : '完成', {
+      requestApproval: async () => {
+        if (++approvals === 1) h.engine.steer('只读。')
+        return 'allow-session'
+      },
+    })
+    await h.engine.prompt('写入文件')
+    expect(() => readFileSync(join(h.dir, 'file.txt'))).toThrow()
+    expect(h.requests.at(-1)?.tools?.map(t => t.function.name)).toEqual(['read'])
+    await h.engine.prompt('写入文件')
+    expect(approvals).toBe(2)
+    expect(readFileSync(join(h.dir, 'file.txt'), 'utf8')).toBe('value')
   })
 
   it('只读中断后重开并换模型仍受限，后续独立任务不继承限制', async () => {
@@ -752,6 +861,8 @@ describe('重复读取', () => {
     const contents = h.requests.at(-1)!.messages.filter(m => m.role === 'tool').map(m => m.content)
     expect(contents.filter(c => c.includes('X'.repeat(1100)))).toHaveLength(3)
     expect(contents.filter(c => c.includes('Y'.repeat(1100)))).toHaveLength(1)
+    expect(contents.map(c => c.includes('本次读取有变化'))).toEqual([false, true, true, false, false])
+    expect(readFileSync(h.session.filePath, 'utf8')).not.toContain('本次读取有变化')
   })
 })
 

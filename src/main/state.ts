@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   approvalMode: 'ask-write-and-bash',
   globalMemoryMode: 'confirm',
   helperModelId: '',
+  helperTokenId: '',
   showColdCacheEstimate: true,
   petEnabled: true,
   petId: 'guga',
@@ -44,6 +45,10 @@ function normalizeSettings(base: AppSettings, partial?: Partial<AppSettings>): A
     }
   }
   const petSize = merged.petSize
+  const helperModelId = typeof merged.helperModelId === 'string' ? merged.helperModelId.trim() : ''
+  const keepHelper = partial?.helperTokenId !== undefined || helperModelId === base.helperModelId
+  const preferredBrainModelId = typeof merged.preferredBrainModelId === 'string' ? merged.preferredBrainModelId.trim() : ''
+  const keepBrain = partial?.preferredBrainTokenId !== undefined || preferredBrainModelId === base.preferredBrainModelId
   return {
     theme: merged.theme === 'light' || merged.theme === 'dark' || merged.theme === 'system'
       ? merged.theme
@@ -58,7 +63,8 @@ function normalizeSettings(base: AppSettings, partial?: Partial<AppSettings>): A
       merged.globalMemoryMode === 'auto' || merged.globalMemoryMode === 'confirm' || merged.globalMemoryMode === 'off'
         ? merged.globalMemoryMode
         : DEFAULT_SETTINGS.globalMemoryMode,
-    helperModelId: typeof merged.helperModelId === 'string' ? merged.helperModelId : DEFAULT_SETTINGS.helperModelId,
+    helperModelId,
+    helperTokenId: helperModelId && keepHelper && typeof merged.helperTokenId === 'string' ? merged.helperTokenId.trim() : '',
     showColdCacheEstimate:
       typeof merged.showColdCacheEstimate === 'boolean'
         ? merged.showColdCacheEstimate
@@ -75,14 +81,9 @@ function normalizeSettings(base: AppSettings, partial?: Partial<AppSettings>): A
       merged.routingMode === 'manual' || merged.routingMode === 'auto' || merged.routingMode === 'brain-collab'
         ? merged.routingMode
         : DEFAULT_SETTINGS.routingMode,
-    preferredBrainModelId:
-      typeof merged.preferredBrainModelId === 'string'
-        ? merged.preferredBrainModelId.trim()
-        : DEFAULT_SETTINGS.preferredBrainModelId,
-    preferredBrainTokenId:
-      typeof merged.preferredBrainTokenId === 'string'
-        ? merged.preferredBrainTokenId.trim()
-        : DEFAULT_SETTINGS.preferredBrainTokenId,
+    preferredBrainModelId,
+    preferredBrainTokenId: preferredBrainModelId && keepBrain && typeof merged.preferredBrainTokenId === 'string'
+      ? merged.preferredBrainTokenId.trim() : '',
   }
 }
 

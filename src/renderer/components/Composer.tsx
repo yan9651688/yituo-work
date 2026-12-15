@@ -864,7 +864,12 @@ export function Composer({ empty }: { empty: boolean }) {
                 onClick={() => void refreshCostEstimate(true)}
                 className="yw-transition yw-btn-primary w-full cursor-pointer rounded-[9px] px-3 py-2 text-[12px] font-medium disabled:opacity-50"
               >
-                {refiningCost ? '精估中…' : `用 ${helperModel.id} 精估`}
+                {refiningCost ? '精估中…' : (
+                  <span className="block truncate" title={helperModel.id + ' · ' + helperModel.tokenLabel}>
+                    用 {helperModel.id}{models.some(m => m.id === helperModel.id && m.tokenId !== helperModel.tokenId)
+                      ? ' · ' + helperModel.tokenLabel : ''} 精估
+                  </span>
+                )}
               </button>
             )}
           </div>

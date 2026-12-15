@@ -151,8 +151,8 @@ export interface AppSettings {
   theme: ThemePreference
   approvalMode: ToolApprovalMode
   globalMemoryMode: GlobalMemoryMode
-  /** 自动优先匹配 deepseek-v4.1-flash；为空字符串表示自动选择最便宜模型 */
   helperModelId: string
+  helperTokenId: string
   showColdCacheEstimate: boolean
   petEnabled: boolean
   petId: string
@@ -244,6 +244,7 @@ export interface EstimateCostInput {
   modelId: string
   tokenId: string
   useCheapModel?: boolean
+  helper?: { modelId: string; tokenId: string }
 }
 
 export interface WorkDesktopApi {

@@ -360,8 +360,14 @@ export class MockYituoDesktopServer {
       res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
     }
     const idx = ++this.seq
-    if (serialized.includes('规划大脑（Architect）')) {
-      const plan = planForRequest(serialized)
+    const estimate = serialized.includes('极简成本评估器')
+    const summary = serialized.includes('你是编码工作台的上下文压缩器')
+    if (estimate || summary || serialized.includes('规划大脑（Architect）')) {
+      const plan = estimate
+        ? '{"estimatedOutputTokens":760,"estimatedTurns":2,"reason":"核对账单"}'
+        : summary
+          ? '## 目标\n复核结算金额。\n## 已拍板决策\n按四舍五入计算。\n## 已改动与已读文件\n无\n## 当前进度与未解问题\n已核对前 26 批。'
+          : planForRequest(serialized)
       emit('message_start', {
         message: {
           id: `msg_plan_${idx}`,

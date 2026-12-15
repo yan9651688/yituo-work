@@ -20,6 +20,7 @@ import {
 } from 'electron'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { routingPreferences } from '../shared/model-selection'
 import type { RecoveredIndex } from './session-index'
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -29,6 +30,7 @@ import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
 import {
   computeModelPoolTopology,
+  matchesConnection,
   createFallbackPricingCatalog,
   discoverModelsForToken,
   estimateInvokedSkillsTokens,
@@ -243,11 +245,14 @@ function sanitizeCustomBaseUrl(raw?: string): string {
 }
 
 function currentPoolTopology(): ModelPoolTopology {
-  return computeModelPoolTopology(cachedModels, cachedPricing, {
-    preferredBrainModelId: state.settings.preferredBrainModelId || undefined,
-    preferredBrainTokenId: state.settings.preferredBrainTokenId || undefined,
-    preferredHelperModelId: state.settings.helperModelId || undefined,
-  })
+  return computeModelPoolTopology(cachedModels, cachedPricing, routingPreferences(state.settings))
+}
+
+function currentHelperModel(): ModelDescriptor | undefined {
+  const { helperModelId, helperTokenId } = state.settings
+  const options = routingPreferences(state.settings)
+  const eligible = helperTokenId ? cachedModels : cachedModels.filter(model => matchesConnection(model, options))
+  return selectCheapHelperModel(eligible, cachedPricing, helperModelId, helperTokenId)
 }
 
 async function refreshPoolModelsAndPricing(): Promise<{
@@ -301,12 +306,7 @@ async function refreshPoolModelsAndPricing(): Promise<{
 
   cachedTokensMeta = tokensMeta
   cachedModels = models
-  const helperModel = selectCheapHelperModel(
-    models,
-    pricing,
-    state.settings.helperModelId || undefined,
-  )
-  return { tokens: tokensMeta, models, pricing, helperModel, poolTopology: currentPoolTopology() }
+  return { tokens: tokensMeta, models, pricing, helperModel: currentHelperModel(), poolTopology: currentPoolTopology() }
 }
 
 function resolveBinding(modelId: string, tokenId: string, thinkingLevel: SendPromptInput['thinkingLevel']): ActiveModelBinding {
@@ -324,12 +324,10 @@ function previousBinding(thread: ThreadSummary): ActiveModelBinding | undefined 
 
 function routingFor(mode: RoutingMode): RoutingPool | undefined {
   if (mode !== 'auto' && mode !== 'brain-collab') return
-  const { preferredBrainModelId, preferredBrainTokenId, helperModelId } = state.settings
+  if (!currentPoolTopology().brain) throw new Error('指定连接不可用，请重新选择模型')
   return {
     mode, models: cachedModels, tokensPool: readTokenPool(), catalog: cachedPricing,
-    preferredBrainModelId: preferredBrainModelId || undefined,
-    preferredBrainTokenId: preferredBrainTokenId || undefined,
-    preferredHelperModelId: helperModelId || undefined,
+    ...routingPreferences(state.settings),
   }
 }
 
@@ -390,11 +388,6 @@ async function buildBootstrap(): Promise<BootstrapPayload> {
   const activity = current ? await worker.call<Pick<BootstrapPayload, 'activeSnapshot' | 'runningThreads' | 'awaitingApproval'>>(
     'load-workbench', current,
   ) : { activeSnapshot: null, runningThreads: [], awaitingApproval: [] }
-  const helperModel = selectCheapHelperModel(
-    cachedModels,
-    cachedPricing,
-    state.settings.helperModelId || undefined,
-  )
   return {
     version: app.getVersion(),
     appId: APP_ID,
@@ -404,7 +397,7 @@ async function buildBootstrap(): Promise<BootstrapPayload> {
     tokens: cachedTokensMeta,
     models: cachedModels,
     pricing: cachedPricing,
-    helperModel,
+    helperModel: currentHelperModel(),
     poolTopology: currentPoolTopology(),
     projects: state.projects,
     threads: state.threads,
@@ -877,7 +870,7 @@ function registerIpc(): void {
     const { modelId, tokenId } = thread.selection ?? { modelId: thread.lastModelId, tokenId: thread.lastTokenId }
     const helper = manual
       ? cachedModels.find(m => m.id === modelId && m.tokenId === tokenId)
-      : selectCheapHelperModel(cachedModels, cachedPricing, state.settings.helperModelId || undefined)
+      : currentHelperModel()
     const helperBinding = helper && resolveBinding(helper.id, helper.tokenId, 'off')
     return worker.call<CompactThreadResult>('compact-thread', { thread, cwd, helperBinding })
   })
@@ -909,12 +902,12 @@ function registerIpc(): void {
     const { thread, cwd } = requireOpenThread(input.threadId)
     const targetModel = cachedModels.find(m => m.id === input.modelId && m.tokenId === input.tokenId)
     if (!targetModel) throw new Error('暂无可用模型')
-    const helperModel = selectCheapHelperModel(
-      cachedModels,
-      cachedPricing,
-      state.settings.helperModelId || undefined,
-    )
-    const helperToken = helperModel ? readTokenPool().find((t) => t.id === helperModel.tokenId) : undefined
+    const helperModel = input.useCheapModel ? currentHelperModel() : undefined
+    if (input.useCheapModel && (!helperModel || input.helper?.modelId !== helperModel.id ||
+        input.helper.tokenId !== helperModel.tokenId)) {
+      throw new Error('辅助连接已变化，请重新选择')
+    }
+    const helperToken = helperModel && readTokenPool().find(t => t.id === helperModel.tokenId)
     const skillIds = Array.isArray(input.invokedSkillIds) ? input.invokedSkillIds.map(String) : []
     const activeSkills = skillService.resolveEntriesByIds(skillIds, cwd, state.settings.disabledSkillIds)
     const extraSystemTokens = estimateInvokedSkillsTokens(activeSkills)

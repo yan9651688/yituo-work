@@ -3,7 +3,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { GlobalMemoryMode, ToolApprovalMode } from '@yituo-work/core'
+import type { GlobalMemoryMode, ModelDescriptor, ToolApprovalMode } from '@yituo-work/core'
 import type { PetItem, PetSize, ThemePreference } from '../../shared/types'
 import { useWorkbenchStore, type SettingsTab } from '../stores/workbench'
 import { PetSprite } from './DeskPet'
@@ -520,6 +520,53 @@ function PluginsSettingsPanel() {
   )
 }
 
+function ConnectionSelect(props: {
+  role: 'brain' | 'helper'
+  models: readonly ModelDescriptor[]
+  modelId: string
+  tokenId: string
+  auto: string
+  onSelect: (modelId: string, tokenId: string) => Promise<void>
+}) {
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const keyOf = (model: ModelDescriptor) => model.tokenId + '::' + model.id
+  const selected = props.modelId ? props.tokenId + '::' + props.modelId : ''
+  const missing = selected && !props.models.some(model => keyOf(model) === selected)
+  const change = async (value: string) => {
+    const chosen = props.models.find(model => keyOf(model) === value)
+    if (saving || (value && !chosen)) return
+    setSaving(true)
+    setFailed(false)
+    try {
+      await props.onSelect(chosen?.id ?? '', chosen?.tokenId ?? '')
+    } catch {
+      setFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="flex min-w-0 flex-col items-end gap-1">
+      <select
+        aria-label={props.role === 'brain' ? '主模型' : '辅助模型'}
+        data-testid={`select-${props.role}-model`}
+        disabled={saving}
+        value={selected}
+        onChange={e => void change(e.target.value)}
+        className="yw-transition yw-input w-full max-w-[248px] rounded-[8px] px-2.5 py-1.5 font-mono text-[12px] outline-none"
+      >
+        <option value="">{props.auto}</option>
+        {missing && <option disabled value={selected}>连接不可用 · 请重选</option>}
+        {props.models.map(model => (
+          <option key={keyOf(model)} value={keyOf(model)}>{model.id} · {model.tokenLabel}</option>
+        ))}
+      </select>
+      {failed && <span role="alert" className="text-[12px] text-[var(--status-err-fg)]">设置未保存，请重试</span>}
+    </div>
+  )
+}
+
 export function SettingsModal() {
   const open = useWorkbenchStore((s) => s.settingsOpen)
   const initialFocus = useWorkbenchStore((s) => s.settingsInitialFocus)
@@ -796,19 +843,14 @@ export function SettingsModal() {
               {/* 便宜辅助模型（单次成本精估与压缩） */}
               <div className="flex items-center justify-between gap-3">
                 <span style={{ color: 'var(--text-primary)' }}>辅助模型</span>
-                <select
-                  data-testid="select-helper-model"
-                  value={settings.helperModelId}
-                  onChange={(e) => void updateSettings({ helperModelId: e.target.value })}
-                  className="yw-transition yw-input max-w-[248px] rounded-[8px] px-2.5 py-1.5 font-mono text-[12px] outline-none"
-                >
-                  <option value="">自动选择</option>
-                  {models.map((m) => (
-                    <option key={`${m.tokenId}:${m.id}`} value={m.id}>
-                      {m.id} · {m.tokenLabel}
-                    </option>
-                  ))}
-                </select>
+                <ConnectionSelect
+                  role="helper"
+                  models={models}
+                  modelId={settings.helperModelId}
+                  tokenId={settings.helperTokenId || (helperModel?.id === settings.helperModelId ? helperModel.tokenId : '')}
+                  auto="自动选择"
+                  onSelect={(helperModelId, helperTokenId) => updateSettings({ helperModelId, helperTokenId })}
+                />
               </div>
 
               {/* 账号与头像卡片 */}
@@ -945,7 +987,7 @@ export function SettingsModal() {
                       <span>模型调度</span>
                     </span>
                     <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {poolTopology.isHeterogeneous ? '异构协同就绪' : '单模型直连'}
+                      {poolTopology.isHeterogeneous ? '异构协同就绪' : '直接处理'}
                     </span>
                   </div>
 
@@ -953,45 +995,28 @@ export function SettingsModal() {
                     <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
                       主模型
                     </span>
-                    <select
-                      data-testid="select-brain-model"
-                      value={
-                        settings.preferredBrainModelId
-                          ? `${settings.preferredBrainTokenId}::${settings.preferredBrainModelId}`
-                          : ''
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (!val) {
-                          void setPreferredBrain('', '')
-                          return
-                        }
-                        const [tid, ...parts] = val.split('::')
-                        const mid = parts.join('::')
-                        if (mid) void setPreferredBrain(mid, tid ?? '')
-                      }}
-                      className="yw-transition yw-input max-w-[260px] rounded-[8px] px-2.5 py-1 font-mono text-[12px] outline-none"
-                    >
-                      <option value="">
-                        自动推选（{poolTopology.brain?.id || '最强模型'}）
-                      </option>
-                      {models.map((m) => (
-                        <option key={`${m.tokenId}::${m.id}`} value={`${m.tokenId}::${m.id}`}>
-                          {m.id} · {m.tokenLabel}
-                        </option>
-                      ))}
-                    </select>
+                    <ConnectionSelect
+                      role="brain"
+                      models={models}
+                      modelId={settings.preferredBrainModelId}
+                      tokenId={settings.preferredBrainTokenId || (poolTopology.brain?.id === settings.preferredBrainModelId ? poolTopology.brain.tokenId : '')}
+                      auto={poolTopology.brain ? '自动推选（' + poolTopology.brain.id + '）' : '自动推选'}
+                      onSelect={setPreferredBrain}
+                    />
                   </div>
 
                   {poolTopology.isHeterogeneous && (
                     <div className="flex min-w-0 flex-col gap-2 text-[12px] text-[var(--text-secondary)]">
-                      {[
-                        ['执行模型', poolTopology.worker?.id],
-                        ['轻量模型', poolTopology.dispatcher?.id],
-                      ].map(([label, id]) => (
+                      {([
+                        ['执行模型', poolTopology.worker],
+                        ['轻量模型', poolTopology.dispatcher],
+                      ] as const).map(([label, model]) => (
                         <div key={label} className="flex justify-between gap-2">
                           <span className="shrink-0">{label}</span>
-                          <span className="truncate font-mono" title={id}>{id}</span>
+                          <span className="truncate font-mono" title={model?.tokenLabel}>
+                            {model?.id}
+                            {model && models.some(m => m.id === model.id && m.tokenId !== model.tokenId) && ' · ' + model.tokenLabel}
+                          </span>
                         </div>
                       ))}
                     </div>

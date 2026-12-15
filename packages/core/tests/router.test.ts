@@ -84,6 +84,63 @@ describe('异构多令牌智能路由与熔断器', () => {
     expect(selectCheapHelperModel([pool[0]!, pool[1]!, discount], catalog, 'claude-fable-5')?.tokenId).toBe('tok-discount')
   })
 
+  it('指定 Claude 辅助连接后，同名低价组不能接收精估、压缩或轻量请求', () => {
+    const official = makeModel('claude-sonnet-4-6', 'claude', 'official', 'premium')
+    const other = makeModel(official.id, 'claude', 'other', 'discount')
+    const lead = makeModel('claude-opus-4', 'claude', 'lead', 'premium')
+    const options = {
+      preferredBrainModelId: lead.id, preferredBrainTokenId: lead.tokenId,
+      preferredHelperModelId: official.id, preferredHelperTokenId: official.tokenId,
+    }
+    for (const models of [[other, official, lead], [lead, official, other]]) {
+      expect(selectCheapHelperModel(models, catalog, official.id, official.tokenId)).toBe(official)
+      expect(computeModelPoolTopology(models, catalog, options).dispatcher).toBe(official)
+      expect(routeTurnLocal({
+        ...options, mode: 'auto', currentModel: lead, currentThinking: 'off',
+        history: [], models, catalog, draftText: '翻译这个词',
+      }).decision.targetModel).toBe(official)
+    }
+    expect(selectCheapHelperModel([other, lead], catalog, official.id, official.tokenId)).toBeUndefined()
+    expect(computeModelPoolTopology([other, lead], catalog, options).dispatcher).toBe(lead)
+    const cheap = pool[4]!
+    expect(computeModelPoolTopology([other, lead, cheap], catalog, options).dispatcher).toBe(cheap)
+    expect(computeModelPoolTopology([other, lead, cheap, official], catalog, {
+      ...options, unhealthyTokenIds: new Set([official.tokenId]),
+    }).dispatcher).toBe(cheap)
+    expect(computeModelPoolTopology([other, official, lead], catalog, {
+      ...options, unhealthyTokenIds: new Set([official.tokenId]),
+    }).dispatcher).toBe(lead)
+  })
+
+  it.each(['auto', 'brain-collab'] as const)('%s 主连接冷却、移除或之前用了别的连接时，不走同名组', mode => {
+    const [chosen, other, fallback] = [pool[0]!, pool[1]!, pool[3]!]
+    const input = {
+      mode, catalog, draftText: '继续分析',
+      currentModel: other, currentThinking: 'off' as const,
+      history: [{ role: 'user' as const, content: '测试'.repeat(15000), timestamp: 1 }],
+      lastAssistantModel: { vendor: other.vendor, modelId: other.id, tokenId: other.tokenId },
+      preferredBrainModelId: chosen.id, preferredBrainTokenId: chosen.tokenId,
+    }
+    expect(routeTurnLocal({ ...input, models: [other, chosen] }).decision.targetModel).toBe(chosen)
+    expect(routeTurnLocal({
+      ...input, models: [chosen, other, fallback], unhealthyTokenIds: new Set([chosen.tokenId]),
+    }).decision.targetModel).toBe(fallback)
+    expect(() => routeTurnLocal({ ...input, models: [other] })).toThrow('指定连接不可用')
+    expect(routeTurnLocal({ ...input, mode: 'manual', models: [other] }).decision.targetModel).toBe(other)
+  })
+
+  it('低价主模型不借同名便宜连接替代指定的高价辅助模型', () => {
+    const main = makeModel('claude-sonnet-4-6', 'claude', 'primary')
+    const other = makeModel('claude-sonnet-4-5', 'claude', 'cheap', 'discount')
+    const helper = makeModel(other.id, 'claude', 'chosen', 'premium')
+    const topology = computeModelPoolTopology([main, helper, other], catalog, {
+      preferredBrainModelId: main.id, preferredBrainTokenId: main.tokenId,
+      preferredHelperModelId: helper.id, preferredHelperTokenId: helper.tokenId,
+    })
+    expect(topology.dispatcher).toBe(main)
+    expect(topology.worker).toBe(main)
+  })
+
   it('发现中剔除仅生图、向量、重排和音频模型，保留图文对话模型', () => {
     const token: TokenPoolEntry = { id: 'x', label: 'test', group: 'default', source: 'manual',
       apiKey: 'dummy-test-value', baseUrl: 'http://localhost/v1' }

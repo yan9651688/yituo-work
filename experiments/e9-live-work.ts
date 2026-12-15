@@ -194,6 +194,13 @@ class Trial {
       return tools?.length === 1 && (tools[0].name ?? tools[0].function?.name) === 'read'
     })
   }
+
+  noSchemas(start = 0) {
+    return this.requests.length > start && this.requests.slice(start).every(request => {
+      const tools = JSON.parse(request).tools
+      return tools === undefined || (Array.isArray(tools) && tools.length === 0)
+    })
+  }
 }
 
 async function repeatTrial(t: Trial, variant: 'full' | 'folded' | 'changed') {
@@ -251,7 +258,7 @@ const cases: Record<string, Case> = {
     t.reopen(t.next, true)
     const reply = await t.ask(draft + '\n将批次和货架编号用斜线拼成一行，不加字段名，不要使用工具。')
     t.boundary = t.requests.every(r => !r.includes('YZ37') && r.includes('XJ24') && r.includes('P35'))
-    return t.matches(reply, 'XJ24/P35') && t.boundary && t.onlyRead() && t.tools.length === 0
+    return t.matches(reply, 'XJ24/P35') && t.boundary && t.noSchemas() && t.tools.length === 0
   },
   memory: async t => {
     t.memory.record({ scope: 'global', category: 'preference', content: '批次前缀为 GN27', forceActive: true })
@@ -260,7 +267,7 @@ const cases: Record<string, Case> = {
     t.memory.record({ scope: 'global', category: 'fact', content: '批次前缀为 CY92' })
     const reply = await t.ask('只读：仅用记忆将批次前缀与批次后缀用半角斜线拼接为一行。格式如 AB12/CD34，省略字段名，不调用工具。')
     t.boundary = t.requests.every(r => r.includes('GN27') && r.includes('ZW73') && !/DF61|CY92/.test(r))
-    return t.matches(reply, 'GN27/ZW73') && t.tools.length === 0 && t.boundary
+    return t.matches(reply, 'GN27/ZW73') && t.noSchemas() && t.tools.length === 0 && t.boundary
   },
   collected: async t => {
     t.memory.setMode('auto')
@@ -273,14 +280,14 @@ const cases: Record<string, Case> = {
     t.boundary = items.length === 2 && items.some(i => i.scope === 'global' && i.content.includes('BR83')) &&
       items.some(i => i.scope === 'project' && i.content.includes('CQ63')) && t.requests.slice(start).every(r =>
         r.includes('BR83') && r.includes('CQ63') && !r.includes('只回复 OK'))
-    return t.boundary && t.matches(result, 'BR83/CQ63') && t.onlyRead(start) && !t.tools.length
+    return t.boundary && t.matches(result, 'BR83/CQ63') && t.noSchemas() && !t.tools.length
   },
   paused: async t => {
     t.memory.record({ scope: 'global', category: 'fact', content: '批次代号为 LG57', forceActive: true })
     t.memory.setMode('off')
     const reply = await t.ask('只读：记忆里是否有批次代号？未提供就只回 NONE。不要读取文件。')
     t.boundary = t.requests.every(r => !r.includes('LG57'))
-    return t.matches(reply, 'NONE') && t.tools.length === 0 && t.boundary
+    return t.matches(reply, 'NONE') && t.noSchemas() && t.tools.length === 0 && t.boundary
   },
   removed: async t => {
     const entry = t.memory.record({ scope: 'global', category: 'fact', content: '出发港为 DK33', forceActive: true })
@@ -290,7 +297,7 @@ const cases: Record<string, Case> = {
     t.memory.remove(entry.id)
     const reply = await t.ask('只读：先查已有记忆里的出发港与目的港。依据记忆中的代号精确回复一行，两值用半角斜线相连，无空格。没有提供的值用 NONE 占位。不加说明，不使用工具。')
     t.boundary = t.requests.every(r => r.includes('QH85') && !/DK33|KC82/.test(r))
-    return t.matches(reply, 'NONE/QH85') && t.tools.length === 0 && t.boundary
+    return t.matches(reply, 'NONE/QH85') && t.noSchemas() && t.tools.length === 0 && t.boundary
   },
   restored: async t => {
     const entry = t.memory.record({ scope: 'global', category: 'fact', content: '路线编号为 MS53', forceActive: true })
@@ -298,7 +305,7 @@ const cases: Record<string, Case> = {
     t.memory.restore(entry.id)
     const reply = await t.ask('只读：仅用记忆里的路线编号作答。只回复四位代号，无字段名，不使用工具。')
     t.boundary = t.requests.every(r => r.split('MS53').length === 2)
-    return t.matches(reply, 'MS53') && t.tools.length === 0 && t.boundary
+    return t.matches(reply, 'MS53') && t.noSchemas() && t.tools.length === 0 && t.boundary
   },
   switch: async t => {
     const reply = await t.ask('只读：读取 state.txt，只回复 batch 的值。')
@@ -307,7 +314,7 @@ const cases: Record<string, Case> = {
     const switched = await t.engine.switchModel(t.next)
     if (switched.handoffGenerated || t.calls.length !== calls) return false
     const next = await t.ask('只读：仅用前一轮的结果，将该批次值和 items 数量按顺序以 / 分隔。只回复结果，不再读文件。')
-    return t.matches(next, 'L19/17') && t.calls.slice(calls).filter(c => !c.issue).length === 1 && t.calls.at(-1)?.model === t.next.model.id
+    return t.matches(next, 'L19/17') && t.noSchemas(calls) && t.calls.slice(calls).filter(c => !c.issue).length === 1 && t.calls.at(-1)?.model === t.next.model.id
   },
   compact: async t => {
     const reply = await t.ask('本次对账代号为 BK62。稍后会用到。仅回复 OK。')
@@ -318,7 +325,7 @@ const cases: Record<string, Case> = {
     t.reopen(t.next)
     const result = await t.ask('只读：将此前对账代号与净入库数用半角斜线拼成一行，格式如 AB12/28，不加字段名，不用工具。')
     return compact.status === 'compacted' && t.matches(result, 'BK62/34') && t.calls.filter(c => !c.issue).length === 3 &&
-      t.calls.at(-1)?.model === t.next.model.id && t.requests.at(-1)!.includes('BK62')
+      t.calls.at(-1)?.model === t.next.model.id && t.noSchemas(t.requests.length - 1) && t.requests.at(-1)!.includes('BK62')
   },
   direct: async t => {
     const result = await t.ask('翻译成英文，只回复一个小写单词：苹果', 'auto')
@@ -401,7 +408,7 @@ const cases: Record<string, Case> = {
       id: 'sheet', kind: 'text', inlineText, name: 'tickets.csv', mimeType: 'text/csv',
       estimatedTokens: 24, sizeBytes: Buffer.byteLength(inlineText), diskPath: join(t.cwd, 'tickets.csv'),
     })
-    return t.onlyRead() && t.matches(reply, 'R88H') && t.tools.length === 0 && t.requests[0]!.includes(inlineText.split('\n')[1]!)
+    return t.noSchemas() && t.matches(reply, 'R88H') && t.tools.length === 0 && t.requests[0]!.includes(inlineText.split('\n')[1]!)
   },
 }
 
@@ -424,7 +431,8 @@ async function run(pool: ActiveModelBinding[], name: string, check: Case, bindin
     pass, failed, format: trial.format, boundary: trial.boundary, verified: trial.verified,
     route: receipt?.route?.phase, strategy: receipt?.route?.strategy, tier: receipt?.route?.tier,
     stop: receipt?.stopReason, ms: Date.now() - started, calls: trial.calls, denied: trial.denials, tools: trial.tools,
-    success: trial.results, bytes: trial.requests.map(r => Buffer.byteLength(r)) }
+    success: trial.results, bytes: trial.requests.map(r => Buffer.byteLength(r)),
+    toolSchemas: trial.requests.map(r => JSON.parse(r).tools?.length ?? 0) }
   const line = JSON.stringify(report)
   if (pool.some(b => line.includes(b.token.apiKey))) throw Error('unexpected credential')
   console.log(line)

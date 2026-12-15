@@ -1,3 +1,4 @@
+import { threadSelection } from '../../shared/model-selection'
 import { create } from 'zustand'
 import type {
   AttachmentRef,
@@ -247,6 +248,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   approvalMode: 'ask-write-and-bash',
   globalMemoryMode: 'confirm',
   helperModelId: '',
+  helperTokenId: '',
   showColdCacheEstimate: true,
   petEnabled: true,
   petId: 'guga',
@@ -296,23 +298,6 @@ function restoreDraft(s: WorkbenchState, id: string | null): Draft {
   const saved = id && drafts.get(id)
   if (id) drafts.delete(id)
   return saved || { draft: '', selectedSkills: [], pendingAttachments: [], dismissedAutoSkillIds: [] }
-}
-
-function threadSelection(models: ModelDescriptor[], thread: ThreadSummary | undefined, settings: AppSettings) {
-  const saved = thread?.selection
-  const modelId = saved?.modelId ?? thread?.lastModelId
-  const tokenId = saved?.tokenId ?? thread?.lastTokenId
-  const routingMode = saved?.routingMode ?? settings.routingMode
-  const matching = models.filter(m => m.id === modelId)
-  const selected = matching.find(m => m.tokenId === tokenId) ??
-    (tokenId ? undefined : matching.find(m => m.tokenLabel === thread?.lastTokenLabel) ?? (matching.length === 1 ? matching[0] : undefined))
-  const preferred = modelId && routingMode === 'manual' ? selected : selected ?? models.find(m => m.vendor === 'codex') ?? models[0]
-  return {
-    selectedModelId: preferred?.id ?? '',
-    selectedTokenId: preferred?.tokenId ?? '',
-    thinkingLevel: preferred?.supportsReasoning ? saved?.thinkingLevel ?? thread?.lastThinkingLevel ?? 'high' as const : 'off' as const,
-    routingMode,
-  }
 }
 
 function openThread(s: WorkbenchState, snapshot: ThreadSnapshot, skills: SkillDescriptor[]) {
@@ -953,7 +938,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       })
 
       if (res.status === 'compacted') {
-        showCompactNotice('success', '已压缩')
+        showCompactNotice('success', res.summarySource === 'deterministic' ? '已用本地摘要' : '已压缩')
         void get().refreshCostEstimate(false)
       } else if (res.status === 'noop') {
         showCompactNotice('info', res.reason || '当前上下文较短，暂无需压缩')
@@ -987,6 +972,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedModelId,
       selectedTokenId,
     } = get()
+    const helper = useCheapModel ? get().helperModel : null
+    if (useCheapModel && (!helper || get().refiningCost)) return
     const request = ++estimateRequest
     if (!activeThreadId || !selectedModelId) return
     const effectiveSkills = resolveEffectiveInvokedSkills(
@@ -1006,10 +993,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         tokenId: selectedTokenId,
         routingMode: get().routingMode,
         useCheapModel,
+        helper: helper ? { modelId: helper.id, tokenId: helper.tokenId } : undefined,
       })
       if (request === estimateRequest && get().activeThreadId === activeThreadId) set({ costEstimate: est })
     } catch {
-      // 忽略静默预估错误
+      if (useCheapModel && request === estimateRequest && get().activeThreadId === activeThreadId) {
+        set({ errorBanner: '精估失败，请检查辅助连接' })
+      }
     } finally {
       if (useCheapModel) set({ refiningCost: false })
     }
@@ -1084,6 +1074,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (partial.globalMemoryMode) void get().refreshCostEstimate(false)
     if (
       partial.helperModelId !== undefined ||
+      partial.helperTokenId !== undefined ||
       partial.preferredBrainModelId !== undefined ||
       partial.preferredBrainTokenId !== undefined
     ) {

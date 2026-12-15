@@ -1,6 +1,6 @@
 {
   "name": "yituo-work",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "易拓·Work，支持四个原子工具、主模型调度、跨模型接续与本地记忆的桌面工作台",
   "main": "out/main/index.js",
   "author": "Yituo AI",
