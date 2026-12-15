@@ -2,14 +2,14 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "易拓·Work 1.2.1",
+    "title": "易拓·Work 1.2.2",
     "subtitle": "从一句话到本地执行",
     "locale": "zh-CN",
     "output": "design/work-architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/yan9651688/yituo-work.git",
-      "revision": "adde041419e42ed54b69b441807cbc82e72fea12"
+      "revision": "b51612420e6ec7e54232ff3f709cee9af0b80539"
     },
     "views": [
       {
@@ -29,11 +29,12 @@
         "id": "local",
         "label": "工具权限",
         "focus": [
+          "selection",
           "engine",
           "access",
           "tools"
         ],
-        "note": "按任务限制工具。审批等待期间收到的限制也在执行前核对。"
+        "note": "禁用工具后，规划和执行都不自动附上工作区目录。客户端同时拦截工具请求。"
       },
       {
         "id": "carry",
@@ -47,6 +48,16 @@
           "protocol"
         ],
         "note": "会话保留本地记录。新模型按协议接收整理过的上下文和适用记忆。"
+      },
+      {
+        "id": "restore",
+        "label": "连接恢复",
+        "focus": [
+          "desktop",
+          "host",
+          "storage"
+        ],
+        "note": "连接由系统加密。读取失败时保留原件，重试失败可备份重连。"
       }
     ]
   },
@@ -79,8 +90,8 @@
         },
         {
           "path": "src/preload/index.ts",
-          "line": 30,
-          "end_line": 43,
+          "line": 34,
+          "end_line": 45,
           "label": "预加载桥接"
         }
       ]
@@ -89,7 +100,7 @@
       "id": "host",
       "type": "backend",
       "label": "主进程",
-      "sublabel": "Electron · 连接与会话",
+      "sublabel": "Electron · 会话与连接",
       "pos": [
         293,
         224
@@ -101,8 +112,8 @@
       "sources": [
         {
           "path": "src/main/index.ts",
-          "line": 787,
-          "end_line": 827,
+          "line": 810,
+          "end_line": 850,
           "label": "接收请求并绑定连接"
         },
         {
@@ -116,6 +127,40 @@
           "line": 140,
           "end_line": 151,
           "label": "发送进程消息"
+        }
+      ]
+    },
+    {
+      "id": "storage",
+      "type": "security",
+      "label": "连接存储",
+      "sublabel": "系统加密与读取恢复",
+      "pos": [
+        293,
+        408
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "src/main/keystore.ts",
+          "line": 19,
+          "end_line": 59,
+          "label": "读取和备份前核对原件"
+        },
+        {
+          "path": "src/main/keystore.ts",
+          "line": 108,
+          "end_line": 117,
+          "label": "写入成功才替换"
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 598,
+          "end_line": 610,
+          "label": "手动重试或备份重连"
         }
       ]
     },
@@ -147,8 +192,8 @@
         },
         {
           "path": "packages/core/src/agent.ts",
-          "line": 1175,
-          "end_line": 1217,
+          "line": 1207,
+          "end_line": 1247,
           "label": "记录工具结果与接手"
         }
       ]
@@ -169,8 +214,8 @@
       "sources": [
         {
           "path": "packages/core/src/context.ts",
-          "line": 17,
-          "end_line": 33,
+          "line": 16,
+          "end_line": 32,
           "label": "按用户要求收紧范围"
         },
         {
@@ -181,8 +226,8 @@
         },
         {
           "path": "packages/core/src/agent.ts",
-          "line": 1318,
-          "end_line": 1350,
+          "line": 1352,
+          "end_line": 1377,
           "label": "审批后再次核对权限"
         }
       ]
@@ -215,8 +260,8 @@
         },
         {
           "path": "packages/core/src/agent.ts",
-          "line": 1345,
-          "end_line": 1358,
+          "line": 1379,
+          "end_line": 1395,
           "label": "在工作目录执行"
         }
       ]
@@ -271,14 +316,14 @@
       "sources": [
         {
           "path": "packages/core/src/agent.ts",
-          "line": 607,
-          "end_line": 626,
+          "line": 616,
+          "end_line": 633,
           "label": "记录任务和提取记忆"
         },
         {
           "path": "packages/core/src/agent.ts",
-          "line": 835,
-          "end_line": 856,
+          "line": 846,
+          "end_line": 869,
           "label": "组装当前请求"
         },
         {
@@ -317,8 +362,8 @@
         },
         {
           "path": "packages/core/src/agent.ts",
-          "line": 987,
-          "end_line": 1001,
+          "line": 1010,
+          "end_line": 1022,
           "label": "记录逐次用量"
         }
       ]
@@ -327,7 +372,7 @@
       "id": "selection",
       "type": "backend",
       "label": "模型调度",
-      "sublabel": "指定连接或按需分工",
+      "sublabel": "主模型直答或委派",
       "pos": [
         541,
         408
@@ -351,8 +396,8 @@
         },
         {
           "path": "packages/core/src/agent.ts",
-          "line": 646,
-          "end_line": 705,
+          "line": 655,
+          "end_line": 718,
           "label": "主模型直做或委派"
         }
       ]
@@ -373,8 +418,8 @@
       "sources": [
         {
           "path": "packages/core/src/agent.ts",
-          "line": 910,
-          "end_line": 926,
+          "line": 926,
+          "end_line": 946,
           "label": "发起执行请求"
         },
         {
@@ -442,6 +487,13 @@
       "variant": "emphasis"
     },
     {
+      "id": "host-to-storage",
+      "from": "host",
+      "to": "storage",
+      "label": "读取与保存",
+      "variant": "security"
+    },
+    {
       "id": "engine-to-access",
       "from": "engine",
       "to": "access",
@@ -504,7 +556,7 @@
       "title": "什么可以省",
       "items": [
         "简单任务直接执行",
-        "明确禁用工具时省去工具定义"
+        "禁用工具时省去目录与工具定义"
       ]
     },
     {
@@ -520,7 +572,7 @@
       "title": "谁能动文件",
       "items": [
         "模型提出操作，客户端执行",
-        "默认写入和运行命令前先确认"
+        "默认写入、编辑和命令先确认"
       ]
     }
   ]

@@ -28,6 +28,10 @@ bun run dev         # 启动桌面开发环境
 
 E9 会产生实际费用，默认关闭，详见[实测记录](./docs/live-validation.md)。敏感信息和原始请求不得进入仓库或 CI。
 
+## 验证 macOS 应用
+
+在 Actions 手动运行 [Verify macOS app](./.github/workflows/verify-macos.yml)。选 `build` 从所选提交生成 arm64 应用。选 `dmg` 时填入发版构建的 DMG SHA-256，工作流按 `package.json` 的版本下载公开映像，先校验再挂载并复制应用。两条路径都要核对应用版本、架构和签名完整性，再用合成数据运行桌面测试。此处仅检查包内签名，不代表通过 Apple 公证。
+
 ## 验证 Windows 发布包
 
 发布后可以从 Actions 手动运行 [Verify Windows installer](./.github/workflows/verify-windows.yml)。选择与目标版本一致的代码分支，填入发版时本地保存的 EXE SHA-256。工作流从 `package.json` 读取版本，下载对应的 GitHub 安装包。校验不一致会在安装前停止。

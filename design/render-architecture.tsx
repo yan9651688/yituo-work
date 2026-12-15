@@ -8,22 +8,32 @@ import {
 } from '../src/renderer/components/Icons'
 import graph from './architecture.json'
 
+function LockIcon({size = 20}: {size?: number}) {
+  return <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4}
+    strokeLinejoin="round" strokeLinecap="round">
+    <path d="M4.8 7V4.8a3.2 3.2 0 0 1 6.4 0V7M8 10v1.8"/>
+    <rect x={2.7} y={7} width={10.6} height={7.4} rx={1.6}/>
+  </svg>
+}
+
 const root = resolve(import.meta.dirname, '..')
 const logo = 'data:image/png;base64,' + readFileSync(resolve(root, 'build/icon.png')).toString('base64')
 const labels: Record<string, [typeof IconGrid, string, string]> = {
   desktop: [IconSidebarLeft, 'Workspace', 'Input and approvals'],
   host: [IconSettings, 'Main process', 'Sessions and connections'],
+  storage: [LockIcon, 'Connections', 'OS encryption and recovery'],
   engine: [IconBolt, 'Task engine', 'Isolated worker process'],
   access: [IconCheck, 'Tool checks', 'Scope and approval'],
   tools: [IconSlash, 'Four tools', 'read · write · edit · bash'],
   memory: [IconMemory, 'Memory', 'Global and project notes'],
   context: [IconCompress, 'Continuity', 'Task state and summaries'],
   history: [IconArchive, 'Local history', 'Messages and usage'],
-  selection: [IconGrid, 'Routing', 'Direct or delegated'],
+  selection: [IconGrid, 'Routing', 'Answer or delegate'],
   protocol: [IconRefresh, 'Adapters', 'History and tool results'],
   remote: [IconArrowUp, 'Model service', 'Selected endpoint'],
 }
 const verbs: Record<string, string> = {
+  '读取与保存': 'Load / save',
   'IPC': 'IPC', '派发任务': 'Dispatch', '工具调用': 'Call', '允许后': 'Allowed',
   '整理上下文': 'Context', '按需读写': 'Get / set', '读写记录': 'Read / log',
   '选择模型': 'Choose', '选定连接': 'Connect', '模型请求': 'Request',
@@ -79,7 +89,7 @@ function overview(en: boolean, dark: boolean) {
     {nodes.map(node => {
       const [Icon, title, detail] = labels[node.id]!
       const center = node.id === 'engine'
-      const accent = node.type === 'database' ? purple : ['tools','access'].includes(node.id) ? green : blue
+      const accent = node.type === 'database' ? purple : node.type === 'security' || node.id === 'tools' ? green : blue
       return <g key={node.id} transform={`translate(${node.x} ${node.y})`}>
         <rect x={-84} y={-46} width={168} height={92} rx={15} fill={center ? '#205ec6' : surface}
           stroke={center ? '#205ec6' : border} strokeDasharray={node.id === 'remote' ? '5 4' : undefined} strokeWidth={1.5}/>

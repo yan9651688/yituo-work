@@ -9,16 +9,16 @@ DeepSeek 从表格里读到 42 件库存。切到 Claude，告诉它新到 8 件
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-handoff-dark.png" />
-  <img src="./docs/assets/work-handoff.png" alt="打包版实测，DeepSeek 查询库存，Claude 接着算出 50 件并带出仓库代号 QH98" />
+  <img src="./docs/assets/work-handoff.png" alt="桌面实测，DeepSeek 查询库存，Claude 接着算出 50 件并带出仓库代号 QH98" />
 </picture>
 
-这是 1.2.1 打包版在合成数据上的一次真实接续。Work 把原始记录留在本机，按任务需要把上下文发给所选模型。你可以在同一会话里继续，也可以看过交接草稿再开始新会话。
+这次演示用 1.2.2 桌面开发版连接真实模型，库存数据为合成样例。换模型时，Work 从本机记录里整理出前面的结果，连同相关记忆发给所选服务。换到新会话前，还能先检查交接草稿。
 
 ## 下载与安装
 
-[Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.1)
+[Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2)
 
-Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 真机安装。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
+Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
 
 ## 开始任务
 
@@ -33,7 +33,9 @@ Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名�
 | `edit` | 替换明确匹配的片段。遇到多处匹配或无匹配时停止写入。 |
 | `bash` | 运行本地命令，记录退出码。长输出保留末尾和日志路径，支持中止。 |
 
-只查看文件时，在任务开头写「只读：」。要沿用已有内容，可另起一句写「不要使用工具」。请使用这些明确句式，其他说法可能无法识别。前者只开放 `read`，后者省去工具定义，执行端也会拒绝工具调用。换模型或中断后继续沿用该范围。新任务重新判断。
+只查看文件时，在任务开头写「只读：」。要沿用已有内容，可另起一句写「不要使用工具」。请使用这些明确句式，其他说法可能无法识别。只读任务仅开放 `read`。明确不用工具时，规划和回答都省去工具定义，也不自动附上工作目录。客户端拒绝执行工具，换模型或中断续作后仍沿用该范围。新任务重新判断。
+
+这项限制只管工具和自动附加的目录。你写入正文的路径、会话历史和相关记忆仍可能随任务发送。
 
 分段读取以当前源文件为准，不保留整份快照。新生成的分页记录会校验文件版本，检测到变化后须从第 1 行重读。旧记录缺少版本标记，或文件元数据没有变化时，可能无法识别改动。
 
@@ -53,17 +55,19 @@ Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名�
 
 Work 比较直接执行与先规划再执行的预估费用。没有合适的低价执行模型时，主模型可以自己做。读图任务优先考虑视觉能力。
 
+在 [1.2.2 网关实测](./docs/live-validation.md)中，Claude 起始配置通过 23 个常规场景，另有 4 个专项各通过 3 次。指定跨模型分工的三次，Claude 交给 Astra 回答，执行模型都读到了本项目代号。两步请求都未带工具定义、自动附加的工作目录或其他项目代号。
+
 ### 省在哪里
 
 | 同一任务 | 原始输入 | 精简后 | 测量方式 |
 | --- | ---: | ---: | --- |
-| 同一张表的两份回执，第二份改用短引用 | 3,400 | 2,128 | Sonnet 4.6 三组配对实测，答案一致 |
-| 改代码并跑测试 | 5,720 | 4,394 | 1.1.0 与 1.2.1 本地模拟，五轮中位数 |
+| 同一张表的两份回执，第二份改用短引用 | 3,400 | 2,128 | Sonnet 4.6 在 1.2.2 复测，答案一致 |
+| 改代码并跑测试 | 5,720 | 4,394 | 1.1.0 与 1.2.2 本地模拟，五轮中位数 |
 | 同一任务加上 400 行旧日志 | 40,441 | 5,959 | 同上 |
 
-表中只算输入 Token。第一行在协议层预置两份回执，关闭显式提示缓存，比较网关报告的输入。Sonnet 减少 37.4%，同题的 Astra 减少 16.2%。后两行使用固定回复，按完整请求估算。
+表中只算输入 Token。第一行在协议层预置两份回执，关闭显式提示缓存，比较网关报告的输入。Sonnet 减少 37.4%。[上一版同题](./docs/live-validation-1.2.1.md)的 Astra 减少 16.2%。后两行使用固定回复，按完整请求估算。
 
-委派和压缩也会增加请求。一次短测试交给主模型分工，反而多用 306 个估算输入 Token。实际费用还取决于模型价格、缓存和输出。[查看对照方法](./docs/request-budget.md) · [查看真实请求结果](./docs/live-validation.md)
+委派和压缩也会增加请求。一次短测试交给主模型分工，反而多用 305 个估算输入 Token。实际费用还取决于模型价格、缓存和输出。[查看对照方法](./docs/request-budget.md) · [查看真实请求结果](./docs/live-validation.md)
 
 ### 如何验收
 
@@ -113,14 +117,14 @@ Work 比较直接执行与先规划再执行的预估费用。没有合适的低
 
 ## 系统架构
 
-桌面进程负责项目和连接。独立工作进程保存会话、组织请求并执行工具。模型只能提出操作，客户端根据当前权限决定是否执行。
+桌面进程负责项目和连接。旧连接读不出时，先重试，也可确认后在本机备份再登录。独立工作进程保存会话、组织请求并执行工具。模型只能提出操作，客户端根据当前权限决定是否执行。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.png" />
   <img src="./docs/assets/architecture-light.png" alt="工作台经主进程连接任务引擎。引擎管理会话、检查工具权限，并通过所选连接请求模型服务。" />
 </picture>
 
-[跟着一次任务读源码](./docs/architecture.md) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/Work-1.2.1-architecture.zip)
+[跟着一次任务读源码](./docs/architecture.md) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/Work-1.2.2-architecture.zip)
 
 ## 源码运行
 

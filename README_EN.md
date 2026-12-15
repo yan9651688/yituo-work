@@ -12,13 +12,13 @@ DeepSeek read 42 units from a stock sheet. We switched to Claude and asked it to
   <img src="./docs/assets/work-handoff.png" alt="DeepSeek reads 42 and Claude calculates the new stock level in the same thread" />
 </picture>
 
-This example ran in the packaged app against live models using synthetic inventory data. Work keeps the original conversation locally and sends context to the selected provider. You can continue in the same thread or edit a handoff draft before starting another.
+This example used the 1.2.2 desktop development build with live models and synthetic inventory data. Work keeps the original conversation locally and sends context to the selected provider. You can continue in the same thread or edit a handoff draft before starting another.
 
 ## Install
 
-[Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.1)
+[Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2)
 
-The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. We verified the extracted files but have yet to test installation on Windows. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
+The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
 
 ## Start a task
 
@@ -31,7 +31,7 @@ Open a workspace and type your task. The three shortcuts fill in a draft for rev
 | `edit` | Replace a matching fragment. Missing or ambiguous matches stop the edit. |
 | `bash` | Run a local command. Long output returns a tail and a log path. Commands can be interrupted. |
 
-Start a task with `Read-only:` or `只读：` to restrict it to `read`. To work only from existing context, add the sentence `Do not use tools.` Work omits tool definitions and blocks execution for that task. Use these exact phrases. Other wording may go unrecognized. Restrictions survive model switches and interruptions. A new task gets its own scope.
+Start a task with `Read-only:` or `只读：` to restrict it to `read`. To work only from existing context, add the sentence `Do not use tools.` Work leaves tool definitions and the automatic workspace path out of planning and answer requests. It blocks tool calls locally. Paths in your messages, history or relevant memories may still reach your provider. Use these exact phrases. Other wording may go unrecognized. Restrictions survive model switches and interruptions. A new task gets its own scope.
 
 Paged reads use the current file without making a full snapshot. New page markers detect changes in file identity or metadata and ask the model to restart from line one. Older records or changes that leave those fields intact can go undetected.
 
@@ -51,17 +51,19 @@ Work compares estimated direct cost with planning and execution together. The le
 
 You can pin the lead and helper to specific connections even when both offer the same model. Automatic execution gives the lead's choice priority for that model. A refined estimate or a user-initiated summary in automatic mode uses the helper setting separately. If you remove a pinned connection, settings prompt you to choose again.
 
+[Live tests on 1.2.2](./docs/live-validation.md) passed all 23 standard scenarios with Claude as the starting model, plus three rounds of four focused checks. On all three explicit delegation requests, Claude planned and Astra answered with the current project code. Neither request carried tool definitions, the automatic workspace path or the other project’s code.
+
 ### Where the savings come from
 
 | Task | Original input | Reduced input | Measurement |
 | --- | ---: | ---: | --- |
-| Read the same table twice and send one full copy | 3,400 | 2,128 | Three live Sonnet 4.6 pairs with matching answers |
-| Fix code and run tests | 5,720 | 4,394 | Local simulation on 1.1.0 and 1.2.1, median of five runs |
+| Read the same table twice and send one full copy | 3,400 | 2,128 | Matching answers from Sonnet 4.6 on 1.2.2 |
+| Fix code and run tests | 5,720 | 4,394 | Local simulation on 1.1.0 and 1.2.2, median of five runs |
 | Same task after a 400-line log | 40,441 | 5,959 | Same local simulation |
 
-The first row compares gateway usage with two preloaded read results and explicit prompt caching disabled. Reported input fell by 37.4% for Sonnet and 16.2% for Astra on this task. The other rows use fixed replies and estimate tokens in complete request bodies.
+The first row compares gateway usage with two preloaded read results and explicit prompt caching disabled. Sonnet used 37.4% fewer input tokens. Astra used 16.2% fewer on the [same fixture in 1.2.1](./docs/live-validation-1.2.1.md). The other rows use fixed replies and estimate tokens in complete request bodies.
 
-Planning and compression add calls. In a small test task, delegation added 306 estimated input tokens. Actual charges depend on prices, caching and output. [Local comparison](./docs/request-budget.md) · [Live results](./docs/live-validation.md)
+Planning and compression add calls. In a small test task, delegation added 305 estimated input tokens. Actual charges depend on prices, caching and output. [Local comparison](./docs/request-budget.md) · [Live results](./docs/live-validation.md)
 
 ### Checking the work
 
@@ -109,14 +111,14 @@ If the memory file is unreadable, Work keeps the original file and stops using i
 
 ## Architecture
 
-The main process manages projects and connections. A dedicated worker records conversations, builds requests and runs tools. Work checks permissions locally before acting on a model's tool call.
+The main process manages projects and connections. If saved connections cannot be read, you can retry or confirm a local backup before signing in again. A dedicated worker records conversations, builds requests and runs tools. Work checks permissions locally before acting on a model's tool call.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-en-dark.png" />
   <img src="./docs/assets/architecture-en-light.png" alt="From Electron to an isolated engine, with separate paths for local state, approved tools and remote requests" />
 </picture>
 
-[Code walkthrough](./docs/architecture.md) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/Work-1.2.1-architecture.zip)
+[Code walkthrough](./docs/architecture.md) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/Work-1.2.2-architecture.zip)
 
 ## Development
 

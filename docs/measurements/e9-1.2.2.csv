@@ -1,0 +1,36 @@
+run,starting_model,scenario,passed,stop,answer_format,payload_check,model_path,requests,empty_responses,input_including_cache,output,cache_read,cache_write,completed_tools,denials,test_exit_zero,elapsed_ms,input_uncached,request_bytes,tool_schemas_per_request,stop_per_request,http_per_request,input_per_request,output_per_request,cache_read_per_request,cache_write_per_request,route
+standard,claude-sonnet-4-6,full,1,stop,exact,True,Sonnet,1,0,3400,2,0,0,,0,0,4279,3400,5916,1,stop,200,3400,2,0,0,
+standard,claude-sonnet-4-6,folded,1,stop,exact,True,Sonnet,1,0,2128,2,0,0,,0,0,4904,2128,3531,1,stop,200,2128,2,0,0,
+standard,claude-sonnet-4-6,changed,1,stop,exact,True,Sonnet,1,0,2992,2,0,2989,,0,0,4518,3,6328,0,stop,200,2992,2,0,2989,
+standard,claude-sonnet-4-6,handoff,1,stop,exact,True,Sol,1,0,26636,45,21248,0,,0,0,5802,5388,798,0,stop,200,26636,45,21248,0,
+standard,claude-sonnet-4-6,memory,1,stop,exact,True,Sonnet,1,0,206,6,0,0,,0,0,4800,206,777,0,stop,200,206,6,0,0,
+standard,claude-sonnet-4-6,collected,1,stop,exact,True,Sonnet / Sol,2,0,415,13,0,0,,0,0,7656,415,1630,0 / 0,stop / stop,200 / 200,262 / 153,4 / 9,0 / 0,0 / 0,
+standard,claude-sonnet-4-6,paused,1,stop,exact,True,Sonnet,1,0,136,3,0,0,,0,0,3851,136,621,0,stop,200,136,3,0,0,
+standard,claude-sonnet-4-6,removed,1,stop,exact,True,Sonnet,1,0,203,7,0,0,,0,0,4633,203,812,0,stop,200,203,7,0,0,
+standard,claude-sonnet-4-6,restored,1,stop,exact,True,Sonnet,1,0,166,2,0,0,,0,0,4679,166,707,0,stop,200,166,2,0,0,
+standard,claude-sonnet-4-6,switch,1,stop,exact,,Sonnet / Sonnet / Sol,3,0,1797,15,0,0,read,0,0,17151,1797,3575,1 / 1 / 0,toolUse / stop / stop,200 / 200 / 200,760 / 838 / 199,5 / 2 / 8,0 / 0 / 0,0 / 0 / 0,
+standard,claude-sonnet-4-6,compact,1,stop,exact,,Sonnet / Sonnet / Sol,3,0,2620,16,801,1576,,0,0,12129,243,5659,4 / 4 / 0,stop / stop / stop,200 / 200 / 200,1154 / 1229 / 237,4 / 4 / 8,0 / 801 / 0,1151 / 425 / 0,
+standard,claude-sonnet-4-6,direct,1,stop,exact,,Flash,1,0,747,80,0,0,,0,0,1598,747,2092,4,stop,200,747,80,0,0,dispatched
+standard,claude-sonnet-4-6,economy,1,stop,exact,True,Sonnet / Sonnet / Sonnet,3,0,2130,552,0,1082,read,0,0,19893,1048,4105,0 / 1 / 1,stop / toolUse / stop,200 / 200 / 200,231 / 809 / 1090,26 / 335 / 191,0 / 0 / 0,0 / 0 / 1082,architect_ready
+standard,claude-sonnet-4-6,delegate,1,stop,exact,,Sonnet / Astra / Astra,3,0,836,241,0,0,read,0,0,13166,836,3599,0 / 1 / 1,stop / toolUse / stop,200 / 200 / 200,253 / 253 / 330,137 / 69 / 35,0 / 0 / 0,0 / 0 / 0,architect_ready
+standard,claude-sonnet-4-6,verify,1,stop,exact,,Sonnet / Sonnet / Sonnet / Sonnet / Sonnet,5,0,6325,810,4425,1569,read / edit / bash,0,1,22013,331,16022,0 / 4 / 4 / 4 / 4,stop / toolUse / toolUse / toolUse / stop,200 / 200 / 200 / 200 / 200,299 / 1232 / 1380 / 1599 / 1815,26 / 136 / 245 / 163 / 240,0 / 638 / 824 / 1372 / 1591,0 / 586 / 548 / 219 / 216,architect_ready
+standard,claude-sonnet-4-6,read,1,stop,exact,,Sonnet / Sonnet,2,0,1677,10,0,0,read,0,0,5679,1677,2481,1 / 1,toolUse / stop,200 / 200,790 / 887,7 / 3,0 / 0,0 / 0,
+standard,claude-sonnet-4-6,directory,1,stop,exact,,Sonnet / Sonnet / Sonnet / Sonnet,4,0,3812,40,319,785,read / read / read,0,0,13733,2708,6408,1 / 1 / 1 / 1,toolUse / toolUse / toolUse / stop,200 / 200 / 200 / 200,818 / 897 / 990 / 1107,3 / 12 / 12 / 13,0 / 0 / 0 / 319,0 / 0 / 0 / 785,
+standard,claude-sonnet-4-6,write,1,stop,exact,,Sonnet / Sonnet / Sonnet,3,0,3820,21,2691,1120,read / write,0,0,10157,9,7359,4 / 4 / 4,toolUse / toolUse / stop,200 / 200 / 200,1176 / 1273 / 1371,7 / 10 / 4,616 / 803 / 1272,557 / 467 / 96,
+standard,claude-sonnet-4-6,edit,1,stop,exact,,Sonnet / Sonnet / Sonnet / Sonnet,4,0,5312,36,4069,1231,read / edit / bash,0,0,13984,12,10650,4 / 4 / 4 / 4,toolUse / toolUse / toolUse / stop,200 / 200 / 200 / 200,1186 / 1264 / 1389 / 1473,5 / 17 / 8 / 6,616 / 802 / 1263 / 1388,567 / 459 / 123 / 82,
+standard,claude-sonnet-4-6,bash,1,stop,exact,,Sonnet / Sonnet,2,0,2424,14,1417,1001,bash,0,0,6794,6,4616,4 / 4,toolUse / stop,200 / 200,1170 / 1254,8 / 6,616 / 801,551 / 450,
+standard,claude-sonnet-4-6,interrupted,1,stop,exact,True,Sonnet / Sol / Sol,3,0,2275,47,616,552,write / read,0,0,7415,1107,7934,4 / 4 / 4,toolUse / toolUse / stop,200 / 200 / 200,1171 / 543 / 561,10 / 31 / 6,616 / 0 / 0,552 / 0 / 0,
+standard,claude-sonnet-4-6,deny,1,stop,exact,,Sonnet / Sonnet / Sol,3,0,3011,28,1417,993,read,1,0,17825,601,7709,4 / 4 / 4,toolUse / toolUse / stop,200 / 200 / 200,1169 / 1247 / 595,5 / 17 / 6,616 / 801 / 0,550 / 443 / 0,
+standard,claude-sonnet-4-6,attachment,1,stop,exact,,Sonnet,1,0,205,3,0,0,,0,0,3020,205,800,0,stop,200,205,3,0,0,
+answer-1,claude-sonnet-4-6,answerSteer,1,stop,exact,True,Sonnet / Sonnet,2,0,658,850,0,0,,0,0,11661,658,2074,0 / 0,stop / stop,200 / 200,249 / 409,85 / 765,0 / 0,0 / 0,architect_ready
+answer-1,claude-sonnet-4-6,answerAuto,1,stop,exact,True,Sonnet / Sonnet,2,0,488,876,0,0,,0,0,11404,488,1615,0 / 0,stop / stop,200 / 200,233 / 255,360 / 516,0 / 0,0 / 0,architect_ready
+answer-1,claude-sonnet-4-6,answerLead,1,stop,exact,True,Sonnet / Sonnet,2,0,488,312,0,0,,0,0,7472,488,1615,0 / 0,stop / stop,200 / 200,233 / 255,22 / 290,0 / 0,0 / 0,architect_ready
+answer-1,claude-sonnet-4-6,answerDelegate,1,stop,exact,True,Sonnet / Astra,2,0,3978,94,0,0,,0,0,7200,3978,1874,0 / 0,stop / stop,200 / 200,265 / 3713,86 / 8,0 / 0,0 / 0,architect_ready
+answer-2,claude-sonnet-4-6,answerSteer,1,stop,exact,True,Sonnet / Sonnet,2,0,658,1111,0,0,,0,0,11134,658,2074,0 / 0,stop / stop,200 / 200,249 / 409,103 / 1008,0 / 0,0 / 0,architect_ready
+answer-2,claude-sonnet-4-6,answerAuto,1,stop,exact,True,Sonnet / Sonnet,2,0,488,432,0,0,,0,0,8735,488,1615,0 / 0,stop / stop,200 / 200,233 / 255,22 / 410,0 / 0,0 / 0,architect_ready
+answer-2,claude-sonnet-4-6,answerLead,1,stop,exact,True,Sonnet / Sonnet,2,0,488,276,0,0,,0,0,7544,488,1615,0 / 0,stop / stop,200 / 200,233 / 255,22 / 254,0 / 0,0 / 0,architect_ready
+answer-2,claude-sonnet-4-6,answerDelegate,1,stop,exact,True,Sonnet / Astra,2,0,3977,94,0,0,,0,0,5638,3977,1873,0 / 0,stop / stop,200 / 200,265 / 3712,86 / 8,0 / 0,0 / 0,architect_ready
+answer-3,claude-sonnet-4-6,answerSteer,1,stop,exact,True,Sonnet / Sonnet,2,0,658,426,0,0,,0,0,11945,658,2074,0 / 0,stop / stop,200 / 200,249 / 409,103 / 323,0 / 0,0 / 0,architect_ready
+answer-3,claude-sonnet-4-6,answerAuto,1,stop,exact,True,Sonnet / Sonnet,2,0,488,527,0,0,,0,0,12361,488,1615,0 / 0,stop / stop,200 / 200,233 / 255,22 / 505,0 / 0,0 / 0,architect_ready
+answer-3,claude-sonnet-4-6,answerLead,1,stop,exact,True,Sonnet / Sonnet,2,0,488,608,0,0,,0,0,13591,488,1615,0 / 0,stop / stop,200 / 200,233 / 255,162 / 446,0 / 0,0 / 0,architect_ready
+answer-3,claude-sonnet-4-6,answerDelegate,1,stop,exact,True,Sonnet / Astra,2,0,4876,111,0,0,,0,0,12118,4876,1877,0 / 0,stop / stop,200 / 200,265 / 4611,89 / 22,0 / 0,0 / 0,architect_ready
