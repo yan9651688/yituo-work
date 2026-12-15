@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       artifact:
-        description: Test the published disk image or build this revision
+        description: Test a published Mac download or build this revision
         required: true
         default: dmg
         type: choice
-        options: [dmg, build]
+        options: [dmg, zip, build]
       sha256:
-        description: Expected SHA-256 from the release build (required for dmg)
+        description: Expected SHA-256 from the release build (required for dmg and zip)
         type: string
       upgrade:
         description: Also reopen a previous profile with a saved local test connection
@@ -51,25 +51,33 @@ jobs:
           node node_modules/electron-builder/cli.js --mac --dir --arm64 -c.directories.output="$RUNNER_TEMP/work" --publish never
           echo "WORK_APP=$RUNNER_TEMP/work/mac-arm64/易拓·Work.app" >> "$GITHUB_ENV"
 
-      - name: Verify and copy the app from the published disk image
-        if: inputs.artifact == 'dmg'
+      - name: Verify and extract the published Mac app
+        if: inputs.artifact != 'build'
         env:
+          FORMAT: ${{ inputs.artifact }}
           EXPECTED_SHA256: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
-          name="YituoWork-$version-mac-arm64.dmg"
-          image="$RUNNER_TEMP/$name"
-          mount="$RUNNER_TEMP/WorkDisk"
-          curl --fail --silent --show-error --location --retry 2 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$name" -o "$image"
-          printf '%s  %s\n' "$EXPECTED_SHA256" "$image" | shasum -a 256 -c -
-          mkdir "$mount"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$image"
-          trap 'diskutil eject "$mount"' EXIT
-          ditto "$mount/易拓·Work.app" "$RUNNER_TEMP/易拓·Work.app"
-          echo "WORK_APP=$RUNNER_TEMP/易拓·Work.app" >> "$GITHUB_ENV"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a stable release version" >&2; exit 1; }
+          [[ "$FORMAT" == dmg || "$FORMAT" == zip ]] || { echo "Expected dmg or zip" >&2; exit 1; }
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid SHA-256" >&2; exit 1; }
+          name="YituoWork-$version-mac-arm64.$FORMAT"
+          archive="$RUNNER_TEMP/$name"
+          target="$RUNNER_TEMP/published"
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$name" -o "$archive"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | shasum -a 256 -c -
+          mkdir "$target"
+          if [[ "$FORMAT" == zip ]]; then
+            ditto -x -k "$archive" "$target"
+          else
+            mount="$RUNNER_TEMP/WorkDisk"
+            mkdir "$mount"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
+            trap 'diskutil eject "$mount"' EXIT
+            ditto "$mount/易拓·Work.app" "$target/易拓·Work.app"
+          fi
+          echo "WORK_APP=$target/易拓·Work.app" >> "$GITHUB_ENV"
 
       - name: Verify the bundle and architecture
         run: |

@@ -45,6 +45,19 @@ it('每个架构节点都能在本版源码中定位到有效行段', () => {
   }
 })
 
+it('读图示例按箭头方向覆盖每一条连接', () => {
+  const labels = new Map(graph.components.map(node => [node.id, node.label]))
+  const guide = read('docs/architecture.md').split('## 按路径读图')[1]?.split('\n## ')[0]
+  const paths = guide?.match(/[^|\n]+ → [^|\n]+/g) ?? []
+  const steps = new Set<string>()
+  for (const path of paths) {
+    const nodes = path.trim().split(' → ')
+    nodes.slice(1).forEach((to, i) => steps.add(`${nodes[i]} → ${to}`))
+  }
+  const arrows = graph.connections.map(({ from, to }) => `${labels.get(from)} → ${labels.get(to)}`)
+  expect(steps).toEqual(new Set(arrows))
+})
+
 it('架构图的每个视图都能沿图中的连线走通', () => {
   const nodes = new Set(graph.components.map(node => node.id))
   expect(nodes.size).toBe(graph.components.length)
