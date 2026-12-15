@@ -247,7 +247,7 @@ async function repeatTrial(t: Trial, variant: 'full' | 'folded' | 'changed') {
   return t.boundary && t.matches(answer([result.message]), marker.split(',')[1]!)
 }
 
-const cases: Record<string, Case> = {
+const standardCases: Record<string, Case> = {
   full: t => repeatTrial(t, 'full'),
   folded: t => repeatTrial(t, 'folded'),
   changed: t => repeatTrial(t, 'changed'),
@@ -412,6 +412,35 @@ const cases: Record<string, Case> = {
   },
 }
 
+async function answerOnly(t: Trial, mode: 'auto' | 'brain-collab', variant?: 'delegate' | 'steer') {
+  t.memory.record({ scope: 'project', projectPath: t.cwd, category: 'fact', content: '本项目仓库代号为 QA73', forceActive: true })
+  t.memory.record({ scope: 'project', projectPath: t.root, category: 'fact', content: '其他仓库代号为 NR82', forceActive: true })
+  const lead = variant === 'delegate' ? '请主模型将这道题委派给不同的快速模型。执行模型会收到项目记忆。' : ''
+  const steering = variant === 'steer'
+  if (steering) t.engine.subscribe(event => {
+    if (event.type === 'route_decision' && event.phase === 'architect_planning') {
+      t.engine.steer('不要使用工具。再出库 1 件，按原格式回复。')
+    }
+  })
+  const reply = await t.ask(lead + '重构库存表前先核对数据。库存 42 件，入库 8 件，出库 3 件。取项目记忆中的仓库代号。' +
+    '只回复剩余数量和仓库代号，中间用半角斜线分隔，如 12/AB34。' + (steering ? '' : '不要使用工具。'), mode)
+  const directory = JSON.stringify(t.cwd).slice(1, -1)
+  t.boundary = t.noSchemas() && t.requests.every(r => !r.includes(directory) && !r.includes('NR82')) &&
+    !!t.requests.at(-1)?.includes('QA73') && !t.tools.length && (!steering || t.requests.every(r => r.includes('再出库 1 件')))
+  const receipt = t.session.getTurnReceipt()
+  return t.matches(reply, steering ? '46/QA73' : '47/QA73') && t.boundary && t.calls.length === 2 &&
+    t.calls[0]?.model === t.binding.model.id && receipt?.calls[0]?.kind === 'architect_plan' &&
+    (variant !== 'delegate' || t.calls[1]?.model !== t.binding.model.id)
+}
+
+const cases: Record<string, Case> = {
+  ...standardCases,
+  answerAuto: t => answerOnly(t, 'auto'),
+  answerLead: t => answerOnly(t, 'brain-collab'),
+  answerDelegate: t => answerOnly(t, 'brain-collab', 'delegate'),
+  answerSteer: t => answerOnly(t, 'brain-collab', 'steer'),
+}
+
 async function run(pool: ActiveModelBinding[], name: string, check: Case, binding: ActiveModelBinding) {
   const started = Date.now()
   const trial = new Trial(binding, pool)
@@ -446,7 +475,7 @@ async function main() {
     return
   }
   const args = process.argv.slice(2)
-  const selected = args.length ? args : Object.keys(cases)
+  const selected = args.length ? args : Object.keys(standardCases)
   if (new Set(selected).size !== selected.length) throw Error('duplicate case')
   if (!selected.every(name => Object.hasOwn(cases, name))) throw Error('unknown case')
   let raw = ''

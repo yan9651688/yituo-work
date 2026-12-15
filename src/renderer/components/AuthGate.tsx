@@ -14,6 +14,40 @@ const BYOK_PRESETS = [
   { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
 ] as const
 
+function ConnectionRecovery({ message }: { message: string }) {
+  const applyBootstrap = useWorkbenchStore(s => s.applyBootstrap)
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const retry = async () => {
+    if (pending) return
+    setPending(true)
+    try {
+      const data = await window.yituoWork.retryConnections()
+      applyBootstrap(data)
+      setFailed(data.auth.phase === 'error')
+    } catch {
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <div role="alert" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
+        {failed ? '请检查系统钥匙串或恢复配置备份' : message}
+      </div>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => void retry()}
+        className="yw-transition yw-btn-primary h-10 w-full cursor-pointer rounded-[10px] text-[13.5px] font-medium"
+      >
+        {pending ? '读取中…' : '重试读取'}
+      </button>
+    </div>
+  )
+}
+
 export function AuthGate() {
   const auth = useWorkbenchStore((s) => s.auth)
   const errorBanner = useWorkbenchStore((s) => s.errorBanner)
@@ -72,7 +106,9 @@ export function AuthGate() {
           </h1>
         </div>
 
-        {auth.phase === 'waiting' ? (
+        {auth.phase === 'error' && auth.code === 'storage_unreadable' ? (
+          <ConnectionRecovery message={auth.message} />
+        ) : auth.phase === 'waiting' ? (
           <div className="flex flex-col gap-4">
             <div
               className="rounded-[14px] px-4 py-5 text-center"

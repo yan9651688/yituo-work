@@ -9,7 +9,7 @@ const ROOT = resolve(__dirname, '..')
 const RELEASE_DIR = resolve(ROOT, process.env.YITUO_RELEASE_DIR || 'release')
 const DOWNLOAD_PREFIX = '/downloads/yituo-ai/work/'
 const DEFAULT_RELEASE_NOTES =
-  '换模型接着做。主模型按需委派，同名模型可指定连接。不用工具时精简请求，长对话可查原文。全局与项目记忆分开管理。'
+  '换个模型，接着做。仅用已有内容回答时，规划和执行都不再自动附上工作区目录。'
 
 interface ReleaseManifest {
   version: string

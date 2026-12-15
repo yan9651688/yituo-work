@@ -74,7 +74,7 @@ import {
   getAttachmentContentType,
   type IngestBufferInput,
 } from './attachments'
-import { KeyStore, maskApiKey, type SecretCipher } from './keystore'
+import { CONNECTION_READ_ERROR, KeyStore, maskApiKey, type SecretCipher } from './keystore'
 import { getSpriteContentType, PET_PROTOCOL_SCHEME, PetCatalogService } from './pets'
 import { SkillCatalogService } from './skills'
 import { AppStateStore, trashArchivedThread } from './state'
@@ -129,20 +129,17 @@ function resolveOrigin(): string {
 
 /** 仅在无头/沙箱自动化测试环境 safeStorage 不可用时降级到隔离内存加密器；常规/打包运行强制使用系统 safeStorage */
 function createCipher(): SecretCipher {
-  if (safeStorage.isEncryptionAvailable()) {
+  if (!isDevSandbox || !testHome || safeStorage.isEncryptionAvailable()) {
     return safeStorage
   }
-  if (isDevSandbox && testHome) {
-    return {
-      isEncryptionAvailable: () => true,
-      encryptString: (v: string) => Buffer.from(`devtest:${v}`, 'utf8'),
-      decryptString: (b: Buffer) => {
-        const s = b.toString('utf8')
-        return s.startsWith('devtest:') ? s.slice(8) : s
-      },
-    }
+  return {
+    isEncryptionAvailable: () => true,
+    encryptString: (v: string) => Buffer.from(`devtest:${v}`, 'utf8'),
+    decryptString: (b: Buffer) => {
+      const s = b.toString('utf8')
+      return s.startsWith('devtest:') ? s.slice(8) : s
+    },
   }
-  return safeStorage
 }
 
 const gotLock = testHome ? true : app.requestSingleInstanceLock()
@@ -193,6 +190,18 @@ function openTrustedExternal(rawUrl: string): Promise<void> {
     return Promise.resolve()
   }
   return shell.openExternal(url.href)
+}
+
+function loadConnections(userDataDir: string): void {
+  keys = new KeyStore(userDataDir, createCipher())
+  const user = keys.getJson<YituoAuthUser>('auth:user')
+  if (keys.unreadable) {
+    authState = { phase: 'error', code: 'storage_unreadable', message: CONNECTION_READ_ERROR }
+  } else if (user && keys.get('auth:key')) {
+    authState = { phase: 'authenticated', user, group: keys.get('auth:group') || 'default' }
+  } else {
+    authState = { phase: 'idle' }
+  }
 }
 
 function readTokenPool(): TokenPoolEntry[] {
@@ -586,7 +595,16 @@ function registerIpc(): void {
     return buildBootstrap()
   })
 
+  handle('auth:retry-storage', async () => {
+    if (keys.unreadable) {
+      loadConnections(app.getPath('userData'))
+      if (readTokenPool().length) await refreshPoolModelsAndPricing()
+    }
+    return buildBootstrap()
+  })
+
   handle('auth:start', async (_e, entry) => {
+    keys.assertReadable()
     const mode = entry === 'register' ? 'register' : 'login'
     const res = await authClient.start(mode)
     return { userCode: res.userCode }
@@ -601,6 +619,7 @@ function registerIpc(): void {
   })
 
   handle('auth:login-byok', async (_e, raw) => {
+    keys.assertReadable()
     const input = (raw ?? {}) as LoginByokInput
     const apiKey = String(input.apiKey ?? '').trim()
     if (apiKey.length < 8) {
@@ -640,10 +659,7 @@ function registerIpc(): void {
 
   handle('auth:logout', async () => {
     await authClient.cancel()
-    keys.delete('auth:key')
-    keys.delete('auth:user')
-    keys.delete('auth:group')
-    keys.delete('auth:base_url')
+    keys.delete('auth:key', 'auth:user', 'auth:group', 'auth:base_url')
     authState = { phase: 'idle' }
     send('auth:changed', authState)
     await refreshPoolModelsAndPricing()
@@ -651,6 +667,7 @@ function registerIpc(): void {
   })
 
   handle('tokens:add-manual', async (_e, raw) => {
+    keys.assertReadable()
     const input = (raw ?? {}) as AddManualTokenInput
     const apiKey = String(input.apiKey ?? '').trim()
     const label = String(input.label ?? '').trim()
@@ -1100,7 +1117,7 @@ if (gotLock) {
     origin = resolveOrigin()
     const userDataDir = app.getPath('userData')
     state = new AppStateStore(userDataDir)
-    keys = new KeyStore(userDataDir, createCipher())
+    loadConnections(userDataDir)
     petService = new PetCatalogService(userDataDir)
     skillService = new SkillCatalogService({
       ...(testHome ? { userSkillsDir: join(testHome, '.yituo-work-skills') } : {}),
@@ -1108,14 +1125,6 @@ if (gotLock) {
     attachmentService = new AttachmentService(userDataDir)
     registerPetProtocol()
     registerAttachmentProtocol()
-
-    // 恢复已登录凭据
-    const savedKey = keys.get('auth:key')
-    const savedUser = keys.getJson<YituoAuthUser>('auth:user')
-    const savedGroup = keys.get('auth:group') || 'default'
-    if (savedKey && savedUser) {
-      authState = { phase: 'authenticated', user: savedUser, group: savedGroup }
-    }
 
     authClient = new YituoDeviceAuthClient(
       {

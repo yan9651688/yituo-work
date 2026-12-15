@@ -71,10 +71,12 @@ export interface RouteEventPayload {
   planPreview?: string
 }
 
+export type ToolAccess = 'workspace' | 'read' | 'none'
+
 export interface Delegation {
   executor: 'fast' | 'worker'
   plan: string
-  access: 'read' | 'workspace'
+  access: ToolAccess
   verify: 'none' | 'change' | 'test'
   maxTurns: number
 }

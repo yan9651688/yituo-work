@@ -1,0 +1,85 @@
+name: Verify macOS app
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact:
+        description: Test the published disk image or build this revision
+        required: true
+        default: dmg
+        type: choice
+        options: [dmg, build]
+      sha256:
+        description: Expected SHA-256 from the release build (required for dmg)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Install test dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build the application from this revision
+        if: inputs.artifact == 'build'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          bun run build
+          node node_modules/electron-builder/cli.js --mac --dir --arm64 -c.directories.output="$RUNNER_TEMP/work" --publish never
+          echo "WORK_APP=$RUNNER_TEMP/work/mac-arm64/易拓·Work.app" >> "$GITHUB_ENV"
+
+      - name: Verify and copy the app from the published disk image
+        if: inputs.artifact == 'dmg'
+        env:
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          name="YituoWork-$version-mac-arm64.dmg"
+          image="$RUNNER_TEMP/$name"
+          mount="$RUNNER_TEMP/WorkDisk"
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$name" -o "$image"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$image" | shasum -a 256 -c -
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$image"
+          trap 'diskutil eject "$mount"' EXIT
+          ditto "$mount/易拓·Work.app" "$RUNNER_TEMP/易拓·Work.app"
+          echo "WORK_APP=$RUNNER_TEMP/易拓·Work.app" >> "$GITHUB_ENV"
+
+      - name: Verify the bundle and architecture
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          exe="$WORK_APP/Contents/MacOS/易拓·Work"
+          test -x "$exe"
+          lipo -verify_arch arm64 "$exe"
+          codesign --verify --deep --strict --verbose=1 "$WORK_APP"
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$WORK_APP/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
+          shasum -a 256 "$WORK_APP/Contents/Resources/app.asar"
+          echo "YITUO_WORK_PACKAGED_EXE=$exe" >> "$GITHUB_ENV"
+          echo "YITUO_WORK_CONTINUITY_EXE=$exe" >> "$GITHUB_ENV"
+
+      - name: Test the packaged app with local model fixtures
+        run: |
+          node node_modules/playwright/cli.js test tests/e2e/packaged.spec.ts tests/e2e/packaged-history.spec.ts tests/e2e/connection-choice.spec.ts tests/e2e/continuity.spec.ts
+
+      - name: Save screenshots of synthetic fixtures
+        if: always() && env.YITUO_WORK_PACKAGED_EXE != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-preview
+          path: test-results/**/*.png
+          retention-days: 7
+          if-no-files-found: error

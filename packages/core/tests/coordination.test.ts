@@ -217,6 +217,63 @@ describe('一轮任务的生命周期', () => {
 })
 
 describe('由主模型选择执行者', () => {
+  it.each(['auto', 'brain-collab'] as const)('%s 无工具任务的规划和执行均不附加工作区目录', async mode => {
+    const h = harness((_, n) => n === 1 ? JSON.stringify({ executor: 'worker', plan: '按三个步骤回答' }) : '方案已整理')
+    await h.engine.prompt('请重构导出模块并验证改动的方案，只按上述约定列三个步骤。不要使用工具。', [], {
+      routing: { ...routing, mode },
+    })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, worker.model.id])
+    expect(h.requests[0]?.messages[0]?.content).not.toContain('"access"')
+    expect(h.requests.map(r => r.tools?.length ?? 0)).toEqual([0, 0])
+    expect(h.requests.map(r => r.messages.some(m => m.content.includes(h.dir)))).toEqual([false, false])
+  })
+
+  it('工具列表为空也只规划回答，忽略旧规划返回的读取权限', async () => {
+    const h = harness((_, n) => n === 1 ? plan({ access: 'read' }) : '完成', { tools: [] })
+    await h.engine.prompt(task, [], { routing })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, worker.model.id])
+    expect(h.requests.map(r => r.tools?.length ?? 0)).toEqual([0, 0])
+    expect(h.requests.flatMap(r => r.messages).some(m => m.content.includes(h.dir))).toBe(false)
+    expect(h.session.latestTurn().findLast(e => e.type === 'route')?.delegation)
+      .toMatchObject({ access: 'none', verify: 'none', maxTurns: 1 })
+  })
+
+  it('禁用工具时，要求写入验收的计划回退主模型，不产生待核查项', async () => {
+    const h = harness((_, n) => n === 1 ? plan({ verify: 'change' }) : '完成')
+    await h.engine.prompt(task + '。不要使用工具。', [], { routing })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, brain.model.id])
+    expect(h.requests.every(r => !r.tools?.length)).toBe(true)
+    expect(h.session.getTurnReceipt()?.pendingVerification).toBeUndefined()
+    expect(h.requests.flatMap(r => r.messages).some(m => m.content.includes(h.dir))).toBe(false)
+  })
+
+  it('只禁用本轮工具，下一轮需要读取时才附上目录', async () => {
+    const h = harness((_, n) => n === 1 ? '{"executor":"main"}' : '完成')
+    await h.engine.prompt(task + '。不要使用工具。', [], { routing })
+    expect(h.requests.flatMap(r => r.messages).some(m => m.content.includes(h.dir))).toBe(false)
+    await h.engine.prompt('只读：检查导出文件')
+    expect(h.requests.at(-1)?.tools?.map(t => t.function.name)).toEqual(['read'])
+    expect(h.requests.at(-1)?.messages.some(m => m.content.includes(h.dir))).toBe(true)
+  })
+
+  it('仅回答的执行者尝试读文件，主模型接手仍不能读，保留用户给出的路径', async () => {
+    const h = harness((_, n) => {
+      if (n === 1) return '{"executor":"worker","plan":"沿用用户提供的路径"}'
+      if (n === 2) return { name: 'read', args: { path: 'private.txt' } }
+      return '原文里的路径为 docs/intro.md'
+    })
+    writeFileSync(join(h.dir, 'private.txt'), 'private fixture')
+    await h.engine.prompt('重构提案里使用 docs/intro.md。仅核对原文路径，不使用工具。', [], { routing })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, worker.model.id, brain.model.id])
+    expect(h.requests.every(r => !r.tools?.length)).toBe(true)
+    const messages = h.requests.flatMap(r => r.messages).map(m => m.content).join('\n')
+    expect(messages).toContain('docs/intro.md')
+    expect(messages).toContain('任务已禁用工具')
+    expect(messages).not.toContain(h.dir)
+    expect(messages).not.toContain('private fixture')
+    expect(h.session.getTurnReceipt()?.route?.phase).toBe('escalated')
+  })
+
   it('简单问题只有一条实际请求，工具固定为四个', async () => {
     const h = harness(() => '你好')
     await h.engine.prompt('你好', [], { routing })
@@ -284,6 +341,133 @@ describe('由主模型选择执行者', () => {
     expect(h.engine.activeBinding.token).toEqual(token)
     expect(h.requests).toHaveLength(2)
     expect(h.requests[1]?.tools?.map(t => t.function.name)).toEqual(['read'])
+  })
+
+  it('规划中收紧范围，迟到的写入计划不能再启动执行模型', async () => {
+    const h = harness((_, n) => {
+      if (n === 1) {
+        h.engine.steer('不要使用工具。只给建议。')
+        return plan({ verify: 'change' })
+      }
+      return '建议先核对格式'
+    })
+    await h.engine.prompt(task, [], { routing })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, brain.model.id])
+    expect(h.requests[1]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests[1])).toContain('只给建议')
+    expect(JSON.stringify(h.requests[1])).not.toContain(h.dir)
+    expect(h.session.getTurnReceipt()?.pendingVerification).toBeUndefined()
+  })
+
+  it('分流期间禁用工具，规划和执行均不再附带目录', async () => {
+    const h = harness((_, n) => {
+      if (n === 1) {
+        h.engine.steer('不要使用工具。')
+        return '{"complexity":5}'
+      }
+      return n === 2 ? '{"executor":"main"}' : '建议已整理'
+    })
+    await h.engine.prompt('核对各模块的实际行为，整理相关约束。'.repeat(13), [], { routing: { ...routing, mode: 'auto' } })
+    expect(h.requests.map(r => r.model)).toEqual([fast.model.id, brain.model.id, brain.model.id])
+    expect(JSON.stringify(h.requests.slice(1))).not.toContain(h.dir)
+    expect(h.requests[2]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests[2])).toContain('不要使用工具')
+  })
+
+  it('等待重试时禁用工具，下次请求先吸收纠偏，不额外补发一轮', async () => {
+    const h = harness((_, n) => n === 1 ? '' : '仅供参考', {
+      maxStreamRetries: 1,
+      sleepImpl: async () => {
+        h.engine.steer('不要使用工具。')
+        return true
+      },
+    })
+    const summary = await h.engine.prompt('总结给出的文字')
+    expect(h.requests).toHaveLength(2)
+    expect(h.requests[0]?.tools).toHaveLength(4)
+    expect(h.requests[1]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests[1])).not.toContain(h.dir)
+    expect(JSON.stringify(h.requests[1])).toContain('不要使用工具')
+    expect(summary.messagesAdded).toBe(3)
+    expect(h.session.getTurnReceipt()?.calls.map(c => c.kind)).toEqual(['retry', 'assistant'])
+  })
+
+  it('委派中禁用工具，接手和续作都只说明缺少证据，不补跑测试', async () => {
+    const h = harness((_, n) => {
+      if (n === 1) return plan({ verify: 'test' })
+      if (n === 2) {
+        h.engine.steer('不要使用工具。仅说明现状。')
+        return '全部通过'
+      }
+      return '未验证'
+    })
+    await h.engine.prompt(task, [], { routing })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, worker.model.id, brain.model.id])
+    expect(h.session.getTurnReceipt()).toMatchObject({ pendingVerification: 'test', canContinue: true })
+    await h.engine.continueRun({ routing })
+    expect(h.requests).toHaveLength(4)
+    for (const request of h.requests.slice(2)) {
+      expect(request.tools ?? []).toHaveLength(0)
+      const text = JSON.stringify(request)
+      expect(text).toContain('仅说明现状')
+      expect(text).toContain('未验证')
+      expect(text).not.toContain('请验证')
+      expect(text).not.toContain('全部通过')
+      expect(text).not.toContain(h.dir)
+    }
+  })
+
+  it.each(['error', 'abort', 'deny'] as const)('%s 结束也保留追加限制，重开续作遵守，独立任务不继承', async exit => {
+    const h = harness((_, n) => {
+      if (n > 1) return '完成'
+      if (exit === 'deny') return { name: 'write', args: { path: 'not-written', content: 'x' } }
+      h.engine.steer('不要使用工具。')
+      if (exit === 'abort') h.engine.abort()
+      return ''
+    }, {
+      maxStreamRetries: 0,
+      requestApproval: async () => {
+        h.engine.steer('不要使用工具。')
+        return 'deny'
+      },
+    })
+    const result = await h.engine.prompt('处理文件')
+    expect(result.stopReason).toBe(exit === 'error' ? 'error' : 'aborted')
+    expect(h.engine.pendingSteerCount).toBe(0)
+    expect(h.requests).toHaveLength(1)
+    expect(() => readFileSync(join(h.dir, 'not-written'))).toThrow()
+    const session = SessionStore.open(h.session.filePath)
+    expect(session.latestTurn().filter(e => e.type === 'message' && e.message.role === 'user' && e.message.intent === 'steer')).toHaveLength(1)
+    const next = new AgentEngine({
+      session, binding: worker, cwd: h.dir, artifactDir: h.dir,
+      fetchImpl: async (_, init) => {
+        h.requests.push(JSON.parse(String(init?.body)))
+        return response(worker.model.id, '完成', h.requests.length)
+      },
+    })
+    await next.continueRun()
+    expect(h.requests[1]?.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(h.requests[1])).toContain('不要使用工具')
+    await h.engine.prompt('查看文件')
+    expect(h.requests.at(-1)?.tools).toHaveLength(4)
+  })
+
+  it('工具回合中禁止测试，直接交回主模型说明未验证，不额外调用执行者', async () => {
+    const h = harness((_, n) => {
+      if (n === 1) return plan({ verify: 'test' })
+      if (n === 2) {
+        h.engine.steer('不要使用工具。')
+        return { name: 'read', args: { path: 'forbidden' } }
+      }
+      return '未验证'
+    })
+    await h.engine.prompt(task, [], { routing })
+    expect(h.requests.map(r => r.model)).toEqual([brain.model.id, worker.model.id, brain.model.id])
+    expect(h.requests[2]?.tools ?? []).toHaveLength(0)
+    const last = JSON.stringify(h.requests[2])
+    expect(last).not.toContain('<architect_plan>')
+    expect(last).toContain('未验证')
+    expect(h.session.getTurnReceipt()?.pendingVerification).toBe('test')
   })
 
   it('只读委派途中追加不读文件，当前、后续与重开均不能读', async () => {

@@ -14,10 +14,12 @@ export interface SecretCipher {
   decryptString(value: Buffer): string
 }
 
+export const CONNECTION_READ_ERROR = '连接未读出，原配置已保留'
+
 export class KeyStore {
   private readonly file: string
   private values: Record<string, string> = {}
-  unreadable = false
+  readonly unreadable: boolean = false
 
   constructor(
     root: string,
@@ -27,23 +29,24 @@ export class KeyStore {
     this.file = join(root, 'secrets.json')
     if (!existsSync(this.file)) return
 
-    let encrypted: Record<string, string>
     try {
-      encrypted = JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, string>
+      const encrypted: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
+      if (!encrypted || typeof encrypted !== 'object' || Array.isArray(encrypted)) throw new Error(CONNECTION_READ_ERROR)
+      this.values = Object.fromEntries(Object.entries(encrypted).map(([key, value]) => {
+        if (typeof value !== 'string') throw new Error(CONNECTION_READ_ERROR)
+        return [key, this.cipher.decryptString(Buffer.from(value, 'base64'))]
+      }))
     } catch {
       this.unreadable = true
-      return
-    }
-    for (const [key, value] of Object.entries(encrypted)) {
-      try {
-        this.values[key] = this.cipher.decryptString(Buffer.from(value, 'base64'))
-      } catch {
-        this.unreadable = true
-      }
     }
   }
 
+  assertReadable(): void {
+    if (this.unreadable) throw new Error(CONNECTION_READ_ERROR)
+  }
+
   assertAvailable(): void {
+    this.assertReadable()
     if (!this.cipher.isEncryptionAvailable()) {
       throw new Error('系统安全存储不可用，未保存密钥。请检查系统钥匙串后重试')
     }
@@ -64,37 +67,36 @@ export class KeyStore {
   }
 
   setEntries(entries: Record<string, string>): void {
-    this.assertAvailable()
-    Object.assign(this.values, entries)
-    this.save()
+    this.save({ ...this.values, ...entries })
   }
 
   setJson(key: string, value: unknown): void {
     this.setEntries({ [key]: JSON.stringify(value) })
   }
 
-  delete(key: string): void {
-    delete this.values[key]
-    if (Object.keys(this.values).length === 0) {
-      if (existsSync(this.file)) unlinkSync(this.file)
-      return
-    }
-    this.save()
+  delete(...keys: string[]): void {
+    this.assertReadable()
+    const next = { ...this.values }
+    for (const key of keys) delete next[key]
+    if (!Object.keys(next).length) return this.clearAll()
+    this.save(next)
   }
 
   clearAll(): void {
-    this.values = {}
+    this.assertReadable()
     if (existsSync(this.file)) unlinkSync(this.file)
+    this.values = {}
   }
 
-  private save(): void {
+  private save(next: Record<string, string>): void {
     this.assertAvailable()
     const encrypted = Object.fromEntries(
-      Object.entries(this.values).map(([k, v]) => [k, this.cipher.encryptString(v).toString('base64')]),
+      Object.entries(next).map(([k, v]) => [k, this.cipher.encryptString(v).toString('base64')]),
     )
     const tmp = `${this.file}.tmp`
     writeFileSync(tmp, `${JSON.stringify(encrypted, null, 2)}\n`, { mode: 0o600 })
     renameSync(tmp, this.file)
+    this.values = next
   }
 }
 

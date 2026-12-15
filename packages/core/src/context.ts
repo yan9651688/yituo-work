@@ -3,6 +3,7 @@ import {
   type AssistantMessage,
   type CanonicalMessage,
   type ModelDescriptor,
+  type ToolAccess,
   type ToolResultMessage,
 } from './types'
 
@@ -11,8 +12,6 @@ export function requestsReadOnly(text: string): boolean {
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, ' ')
   return /(?:^|[。！？!?，,；;\n])[ \t]*(?:只读(?:模式)?|read[ -]only)(?=[ \t]*(?:$|[。！？!?，,；;：:.\r\n]))/i.test(prose)
 }
-
-export type ToolAccess = 'workspace' | 'read' | 'none'
 
 export function restrictToolAccess(access: ToolAccess, text: string): ToolAccess {
   if (access === 'none') return access

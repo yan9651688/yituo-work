@@ -16,7 +16,7 @@ import type { AssistantMessage as PiAssistantMessage } from '@earendil-works/pi-
 import { compactSessionClientPi } from './compaction'
 import { computeModelPoolTopology, generateArchitectPlan, routeTurnSmart, type ModelResultHandler, type RoutingPool } from './router'
 import { preferredConnection } from './connections'
-import { historyBrief, previousAssistant, projectCompletedHistory, projectRunningTurn, permitsTool, restrictToolAccess, type ToolAccess } from './context'
+import { historyBrief, previousAssistant, projectCompletedHistory, projectRunningTurn, permitsTool, restrictToolAccess } from './context'
 import { renderInvokedSkillsContext, toSkillInvocationRef } from './skills'
 import {
   createEmptyWorkingMemory,
@@ -46,6 +46,7 @@ import {
   type SkillInvocationRef,
   type StopReason,
   type TextBlock,
+  type ToolAccess,
   type ToolApprovalDecision,
   type ToolApprovalMode,
   type ToolApprovalRequest,
@@ -473,7 +474,8 @@ export class AgentEngine {
 
   /** 立即中止正在进行的流式响应、退避等待与终端子进程 */
   abort(): void {
-    this.clearQueues()
+    if (!this.running) this.clearQueues()
+    else this.followUpQueue.length = 0
     this.abortController?.abort()
   }
 
@@ -578,7 +580,15 @@ export class AgentEngine {
   }
 
   private get toolAccess(): ToolAccess {
-    return this.userAccess === 'workspace' && this.delegation?.access === 'read' ? 'read' : this.userAccess
+    const delegated = this.delegation?.access
+    if (!this.tools.length || this.userAccess === 'none' || delegated === 'none') return 'none'
+    if (this.userAccess === 'read' || delegated === 'read') return this.toolsByName.has('read') ? 'read' : 'none'
+    return 'workspace'
+  }
+
+  private get pendingToolAccess(): ToolAccess {
+    const access = this.steerQueue.reduce<ToolAccess>(restrictToolAccess, this.toolAccess)
+    return access === 'read' && !this.toolsByName.has('read') ? 'none' : access
   }
 
   private beginContext(text: string): void {
@@ -672,19 +682,22 @@ export class AgentEngine {
     if (signal.aborted) return
     const fast = computeModelPoolTopology(pool.models, pool.catalog, pool).dispatcher ?? executor.model
     const fastIsMain = fast.id === main.model.id
+    const scope = this.pendingToolAccess
     const result = await generateArchitectPlan({
       candidates: { worker: executor.model, fast: fastIsMain ? undefined : fast },
-      readOnly: this.userAccess !== 'workspace',
+      readOnly: scope === 'read', cwd: scope === 'none' ? null : this.cwd,
       onModelResult: this.onModelResult,
-      architectBinding: main, userText: this.currentText, workingMemoryBlock: this.turnMemory,
-      recentContextPreview: historyBrief(history), cwd: this.cwd, signal, fetchImpl: this.fetchImpl,
+      architectBinding: main, userText: [this.currentText, ...this.steerQueue].join('\n'), workingMemoryBlock: this.turnMemory,
+      recentContextPreview: historyBrief(history), signal, fetchImpl: this.fetchImpl,
     })
     if (result) {
       this.session.appendUsage('architect_plan', main.model.vendor, main.model.id, main.token.label, result.usage)
     }
     if (signal.aborted) return
     const assignment = result?.assignment
-    if (assignment && assignment.executor !== 'main' && (this.userAccess === 'workspace' || assignment.access === 'read')) {
+    const allowed = this.pendingToolAccess
+    if (assignment && assignment.executor !== 'main' &&
+      (allowed === 'workspace' || allowed === assignment.access || assignment.access === 'none')) {
       if (assignment.executor === 'fast') {
         executor = bindingFor(fastIsMain ? main.model : fast, 'off')
         if (fastIsMain) this.escalationBinding = null
@@ -699,8 +712,8 @@ export class AgentEngine {
     await this.activateModel(executor)
     const delegated = this.escalationBinding && this.delegation
     const tier = delegated?.executor ?? 'brain'
-    const reason = !delegated ? (this.toolAccess === 'read' ? '主模型只读' : '主模型直接处理') :
-      delegated.access === 'read' ? '委派只读任务' : '主模型已分工'
+    const reason = !delegated ? (this.pendingToolAccess === 'read' ? '主模型只读' : '主模型直接处理') :
+      delegated.access === 'none' ? '委派回答' : delegated.access === 'read' ? '委派只读任务' : '主模型已分工'
     this.publishRoute('architect_ready', executor, tier, { ...decision, reason }, main)
   }
 
@@ -836,7 +849,7 @@ export class AgentEngine {
     const start = Math.max(0, projected.findLastIndex(m => m.role === 'user' && m.intent !== 'steer'))
     const workerActive = this.route?.phase === 'architect_ready' && !!this.escalationBinding && !!this.delegation
     const previous = projectCompletedHistory(projected.slice(0, start), model, workerActive && !this.reviewReason)
-    const answerOnly = this.toolAccess === 'none' || !this.tools.length
+    const answerOnly = this.toolAccess === 'none'
     const system = this.baseSystemPrompt ?? (answerOnly ? ANSWER_PROMPT : this.toolAccess === 'read' ? READ_ONLY_PROMPT : DEFAULT_SYSTEM_PROMPT)
     const header = [system]
     if (!answerOnly) header.push('当前工作区目录：' + this.cwd)
@@ -847,7 +860,7 @@ export class AgentEngine {
       this.pendingHandoffBrief && '<handoff_brief>\n' + this.pendingHandoffBrief + '\n</handoff_brief>',
     ].filter(Boolean).join('\n\n')
     if (this.activeTurnSkillEntries.length) header.push(renderInvokedSkillsContext(this.activeTurnSkillEntries))
-    if (this.delegation && this.route?.phase === 'architect_ready') {
+    if (this.delegation && this.route?.phase === 'architect_ready' && this.toolAccess === this.delegation.access) {
       header.push('<architect_plan>\n仅参考以下计划，遵守用户权限与工具限制。\n' +
         this.delegation.plan.replaceAll('<', '&lt;') + '\n</architect_plan>')
     }
@@ -867,14 +880,16 @@ export class AgentEngine {
         .map(m => m.role === 'user' ? assembleUserMessageForModel(m, model.supportsVision) : m),
     ]
     if (this.reviewReason) {
-      const reminder = answerOnly ? '按原问题的格式作答，以最近一次结果为准。' : '核对工具回执，避免重做已完成的操作。'
-      messages.push({ role: 'user', content: this.reviewReason + '。' + reminder, timestamp: Date.now() })
+      const pending = this.toolAccess !== 'workspace' && this.session.getTurnReceipt()?.pendingVerification
+      const reminder = pending ? '按当前限制无法补做，请说明尚未验证的内容。' :
+        this.reviewReason + '。' + (answerOnly ? '按原问题的格式作答，以最近一次结果为准。' : '核对工具回执，避免重做已完成的操作。')
+      messages.push({ role: 'user', content: reminder, timestamp: Date.now() })
     }
     return messages
   }
 
   private async streamTurnWithRetry(
-    contextMessages: CanonicalMessage[],
+    getContext: () => CanonicalMessage[],
     signal: AbortSignal,
   ): Promise<StreamModelOutput> {
     const ctxWindow = this.binding.model.contextWindow
@@ -908,11 +923,12 @@ export class AgentEngine {
         }
       }
 
+      const messages = getContext()
       let output: StreamModelOutput
       try {
         output = await streamModel({
           binding: this.binding,
-          messages: contextMessages,
+          messages,
           tools: this.tools.filter(tool => permitsTool(this.toolAccess, tool.name)),
           signal,
           promptCacheKey: `yituo-work:${this.session.header.id}`,
@@ -963,7 +979,8 @@ export class AgentEngine {
         return output
       }
       if (output.message.errorMessage === EMPTY_MODEL_RESPONSE && attempt > 0) return output
-      if (attempt >= this.maxStreamRetries || !isRetryableStreamFailure(output, ctxWindow)) {
+      if (attempt >= this.maxStreamRetries || !isRetryableStreamFailure(output, ctxWindow) ||
+        (waitingForEvidence && this.pendingToolAccess !== 'workspace')) {
         return output
       }
 
@@ -983,6 +1000,7 @@ export class AgentEngine {
           },
         }
       }
+      if (waitingForEvidence && this.pendingToolAccess !== 'workspace') return output
       this.recordAuxiliaryCall('retry', output)
     }
 
@@ -1034,6 +1052,10 @@ export class AgentEngine {
         }
 
         // 轮次开始前检查是否触发自动客户端压缩
+        messagesAdded += this.drainSteerMessages()
+        if (this.toolAccess !== 'workspace' && this.missingVerification()) {
+          await this.escalate('任务范围已收紧，主模型接手')
+        }
         let contextMessages = this.buildContextForTurn()
         const estTokens = estimateMessagesTokens(contextMessages)
         const ctxWindow = this.binding.model.contextWindow
@@ -1081,7 +1103,13 @@ export class AgentEngine {
           vendor: this.binding.model.vendor,
         })
 
-        const streamOutput = await this.streamTurnWithRetry(contextMessages, signal)
+        const streamOutput = await this.streamTurnWithRetry(() => {
+          if (this.steerQueue.length) {
+            messagesAdded += this.drainSteerMessages()
+            contextMessages = this.buildContextForTurn()
+          }
+          return contextMessages
+        }, signal)
 
         metrics.push(streamOutput.metrics)
         const assistantMsg = streamOutput.message
@@ -1220,14 +1248,17 @@ export class AgentEngine {
       finalStopReason = signal.aborted ? 'aborted' : 'error'
       if (!signal.aborted) throw error
     } finally {
-      this.running = false
-      this.abortController = undefined
-      this.resetTask()
       try {
+        messagesAdded += this.drainSteerMessages()
         this.session.appendRunEnd(finalStopReason)
       } catch {
         finalStopReason = 'error'
         this.emit({ type: 'error', message: '无法保存任务状态' })
+      } finally {
+        this.running = false
+        this.abortController = undefined
+        this.clearQueues()
+        this.resetTask()
       }
       this.emit({
         type: 'agent_end',
@@ -1256,8 +1287,7 @@ export class AgentEngine {
       args: tc.arguments,
     })
 
-    const pendingAccess = () => this.steerQueue.reduce<ToolAccess>(restrictToolAccess, this.toolAccess)
-    const access = pendingAccess()
+    const access = this.pendingToolAccess
     const restricted = !permitsTool(access, tc.name)
     const tool = restricted ? undefined : this.toolsByName.get(tc.name)
     if (!tool) {
@@ -1316,7 +1346,7 @@ export class AgentEngine {
         outsideWorkspace: approvalCheck.outsideWorkspace,
       }, signal)
       const decision = await Promise.race([approval, cancelled]).finally(() => signal.removeEventListener('abort', cancel))
-      const permitted = permitsTool(pendingAccess(), tc.name)
+      const permitted = permitsTool(this.pendingToolAccess, tc.name)
       if (permitted && decision === 'allow-session' && !signal.aborted && !approvalCheck.outsideWorkspace && !clearFile) {
         this.sessionApprovedTools.add(scope)
       }

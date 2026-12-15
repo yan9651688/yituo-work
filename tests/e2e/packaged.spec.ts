@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { runInBackground } from './background'
 import { packagedExecutable } from './packaged-executable'
 import { tmpdir } from 'node:os'
@@ -90,5 +90,37 @@ test('打包版在隔离目录启动，检查初始会话、资源和进程隔�
   } finally {
     if (app) await app.close()
     rmSync(isolatedUserData, { recursive: true, force: true })
+  }
+})
+
+test('连接配置损坏时保留原件，重试读取后进入登录页', async () => {
+  const executablePath = packagedExecutable()
+  const home = mkdtempSync(join(tmpdir(), 'work-unreadable-'))
+  const file = join(home, 'secrets.json')
+  const errors: string[] = []
+  let app: ElectronApplication | undefined
+  try {
+    writeFileSync(file, '{')
+    app = await electron.launch({ executablePath, args: ['--user-data-dir=' + home] })
+    const page = await app.firstWindow()
+    await runInBackground(app)
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', msg => { if (['warning', 'error'].includes(msg.type())) errors.push(msg.text()) })
+    const notice = page.getByRole('alert')
+    const retry = page.getByRole('button', { name: '重试读取' })
+    await expect(notice).toHaveText('连接未读出，原配置已保留')
+    await expect(page.getByTestId('btn-toggle-byok')).toHaveCount(0)
+    await page.screenshot({ path: join(ROOT, 'test-results', 'connections-recover.png') })
+    await retry.click()
+    await expect(notice).toContainText('恢复配置备份')
+    expect(readFileSync(file, 'utf8')).toBe('{')
+    writeFileSync(file, '{}')
+    await retry.click()
+    await expect(page.getByTestId('btn-login-yituo')).toBeVisible()
+    await expect(notice).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally {
+    if (app) await app.close()
+    rmSync(home, { recursive: true, force: true })
   }
 })
