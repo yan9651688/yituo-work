@@ -13,6 +13,7 @@ const subscribe = <T>(channel: string, listener: (value: T) => void): (() => voi
 const api: WorkDesktopApi = {
   bootstrap: () => invoke('app:bootstrap'),
   retryConnections: () => invoke('auth:retry-storage'),
+  quitWhileReading: () => invoke('auth:quit-reading'),
   backupConnections: () => invoke('auth:backup-storage'),
   startAuth: (entry) => invoke('auth:start', entry),
   reopenAuth: (entry) => invoke('auth:reopen', entry),
@@ -63,6 +64,7 @@ const api: WorkDesktopApi = {
   debugCrashWorker: () => invoke('debug:crash-worker'),
 
   onAuthChanged: (listener) => subscribe('auth:changed', listener),
+  onReadingConnections: (listener) => subscribe('auth:reading-storage', listener),
   onWorkerEvent: (listener) => subscribe('worker:event', listener),
   onWorkerStatus: (listener) => subscribe('worker:status', listener),
   onApprovalRequest: (listener) => subscribe('worker:approval', listener),

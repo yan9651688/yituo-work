@@ -3,9 +3,14 @@ name: Verify Windows installer
 on:
   workflow_dispatch:
     inputs:
-      sha256:
-        description: Expected SHA-256 of the public x64 installer from the release build
+      artifact:
+        description: Test the published installer or build this revision
         required: true
+        default: exe
+        type: choice
+        options: [exe, build]
+      sha256:
+        description: Expected SHA-256 from the release build (required for exe)
         type: string
       upgrade:
         description: Also reopen a 1.2.1 profile with a saved local test connection
@@ -27,7 +32,20 @@ jobs:
       - name: Install test dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
+      - name: Build the installer from this revision
+        if: inputs.artifact == 'build'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          bun run build
+          if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
+          node node_modules/electron-builder/cli.js --win nsis --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          Move-Item -LiteralPath "release/YituoWork-$version-win-x64.exe" -Destination (Join-Path $env:RUNNER_TEMP 'WorkSetup.exe')
+
       - name: Download and verify the published installer
+        if: inputs.artifact == 'exe'
         env:
           EXPECTED_SHA256: ${{ inputs.sha256 }}
         run: |

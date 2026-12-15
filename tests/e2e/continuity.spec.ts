@@ -392,8 +392,28 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
       current = installMac(executablePath!)
     }
     if (previous) console.log('Reopening the same profile with', manifest.version)
+    const connectionFile = join(directory, 'secrets.json')
+    const savedConnections = readFileSync(connectionFile)
     await launch()
-    await expect(el('btn-model-trigger')).toContainText('主导协作')
+    try {
+      await expect(el('btn-model-trigger')).toContainText('主导协作')
+    } catch (error) {
+      await shot('04-reopen-failed')
+      const quit = page.getByRole('button', { name: '退出应用' })
+      if (await quit.isVisible()) {
+        await expect(page.getByRole('status')).toContainText('正在读取连接')
+        expect(await app.evaluate(({ app }) => app.getVersion())).toBe(manifest.version)
+        await expect(page.evaluate(() => window.yituoWork.backupConnections())).rejects.toThrow('正在读取连接')
+        await expect(page.evaluate(() => window.yituoWork.logout())).rejects.toThrow('正在读取连接')
+        expect(readFileSync(connectionFile)).toEqual(savedConnections)
+        console.log('Storage pending. Window responsive. Backup and logout blocked. Original unchanged.')
+        await Promise.all([app.waitForEvent('close', { timeout: 10_000 }), quit.click()])
+        expect(readFileSync(connectionFile)).toEqual(savedConnections)
+        console.log('Exited during pending read. Original still unchanged. Resume unverified.')
+      }
+      throw error
+    }
+    expect(readFileSync(connectionFile)).toEqual(savedConnections)
     const reopened = await boot()
     if (prod) expect(reopened.version).toBe(manifest.version)
     expect(reopened.activeThreadId).toBe(third)

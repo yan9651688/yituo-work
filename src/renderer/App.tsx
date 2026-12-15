@@ -2,8 +2,9 @@
  * 易拓·Work 主桌面工作台外壳（三栏骨架 + macOS 标题栏融合 + 主题同步）
  */
 
-import { useEffect } from 'react'
-import { AuthGate } from './components/AuthGate'
+import { useEffect, useState } from 'react'
+import { AuthGate, ConnectionWait } from './components/AuthGate'
+import { BrandMark } from './components/BrandMark'
 import { Composer } from './components/Composer'
 import { DeskPet } from './components/DeskPet'
 import {
@@ -36,6 +37,7 @@ export function App() {
   const recoveryNotice = useWorkbenchStore((s) => s.recoveryNotice)
 
   const init = useWorkbenchStore((s) => s.init)
+  const [failed, setFailed] = useState(false)
   const toggleSidebarOpen = useWorkbenchStore((s) => s.toggleSidebarOpen)
   const toggleRightOpen = useWorkbenchStore((s) => s.toggleRightOpen)
   const toggleRightTab = useWorkbenchStore((s) => s.toggleRightTab)
@@ -43,7 +45,7 @@ export function App() {
   const dismissError = useWorkbenchStore((s) => s.dismissError)
 
   useEffect(() => {
-    void init()
+    void init().catch(() => setFailed(true))
   }, [init])
 
   // 同步浅色 / 深色 / 跟随系统主题
@@ -85,10 +87,25 @@ export function App() {
 
   if (!ready) {
     return (
-      <div className="flex h-full w-full items-center justify-center" style={{ background: 'var(--bg-app)' }}>
-        <span className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-          加载中…
-        </span>
+      <div className="flex h-full w-full flex-col items-center justify-center gap-4" style={{ background: 'var(--bg-canvas)' }}>
+        <div className="drag-region fixed inset-x-0 top-0 h-[44px]" />
+        <BrandMark size={36} />
+        <ConnectionWait>
+          {failed ? (
+            <button
+              type="button"
+              className="yw-transition yw-btn-secondary h-9 cursor-pointer rounded-[10px] px-4 text-[13px]"
+              onClick={() => {
+                setFailed(false)
+                void init().catch(() => setFailed(true))
+              }}
+            >
+              重试启动
+            </button>
+          ) : (
+            <span role="status" className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>正在打开…</span>
+          )}
+        </ConnectionWait>
       </div>
     )
   }

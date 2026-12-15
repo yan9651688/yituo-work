@@ -9,46 +9,57 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync
 import { dirname, join } from 'node:path'
 
 export interface SecretCipher {
-  isEncryptionAvailable(): boolean
-  encryptString(value: string): Buffer
-  decryptString(value: Buffer): string
+  isAsyncEncryptionAvailable(): Promise<boolean>
+  encryptStringAsync(value: string): Promise<Buffer>
+  decryptStringAsync(value: Buffer): Promise<{ result: string }>
 }
 
 export const CONNECTION_READ_ERROR = '连接未读出，原配置已保留'
 
 export class KeyStore {
-  private readonly file: string
-  private readonly failedContents?: Buffer
-  private values: Record<string, string> = {}
-  readonly unreadable: boolean = false
+  private saving = false
 
-  constructor(
-    root: string,
+  private constructor(
+    private readonly file: string,
     private readonly cipher: SecretCipher,
-  ) {
+    private contents?: Buffer,
+    private values: Record<string, string> = {},
+    readonly unreadable = false,
+  ) {}
+
+  static async open(root: string, cipher: SecretCipher): Promise<KeyStore> {
     mkdirSync(root, { recursive: true, mode: 0o700 })
-    this.file = join(root, 'secrets.json')
-    if (!existsSync(this.file)) return
+    const file = join(root, 'secrets.json')
+    if (!existsSync(file)) return new KeyStore(file, cipher)
 
     let data: Buffer | undefined
     try {
-      data = readFileSync(this.file)
+      data = readFileSync(file)
       const encrypted: unknown = JSON.parse(data.toString('utf8'))
       if (!encrypted || typeof encrypted !== 'object' || Array.isArray(encrypted)) throw new Error(CONNECTION_READ_ERROR)
-      this.values = Object.fromEntries(Object.entries(encrypted).map(([key, value]) => {
-        if (typeof value !== 'string') throw new Error(CONNECTION_READ_ERROR)
-        return [key, this.cipher.decryptString(Buffer.from(value, 'base64'))]
-      }))
+      const entries = Object.entries(encrypted)
+      if (entries.some(([, value]) => typeof value !== 'string')) throw new Error(CONNECTION_READ_ERROR)
+      const values: Record<string, string> = Object.create(null)
+      for (const [key, value] of entries) {
+        values[key] = (await cipher.decryptStringAsync(Buffer.from(value, 'base64'))).result
+      }
+      const store = new KeyStore(file, cipher, data, values)
+      store.assertUnchanged()
+      return store
     } catch {
-      this.failedContents = data
-      this.unreadable = true
+      return new KeyStore(file, cipher, data, {}, true)
+    }
+  }
+
+  private assertUnchanged(): void {
+    if (this.contents ? !existsSync(this.file) || !readFileSync(this.file).equals(this.contents) : existsSync(this.file)) {
+      throw new Error('原配置已变化，请重试读取')
     }
   }
 
   backupUnreadable(): void {
-    if (!this.unreadable || !this.failedContents || !readFileSync(this.file).equals(this.failedContents)) {
-      throw new Error('原配置已变化，请重试读取')
-    }
+    if (!this.unreadable || !this.contents) throw new Error('请重试读取')
+    this.assertUnchanged()
     const target = mkdtempSync(join(dirname(this.file), 'connection-backup-'))
     try {
       renameSync(this.file, join(target, 'secrets.json'))
@@ -60,13 +71,7 @@ export class KeyStore {
 
   assertReadable(): void {
     if (this.unreadable) throw new Error(CONNECTION_READ_ERROR)
-  }
-
-  assertAvailable(): void {
-    this.assertReadable()
-    if (!this.cipher.isEncryptionAvailable()) {
-      throw new Error('系统安全存储不可用，未保存密钥。请检查系统钥匙串后重试')
-    }
+    if (this.saving) throw new Error('正在保存连接，请稍后重试')
   }
 
   get(key: string): string | undefined {
@@ -74,7 +79,7 @@ export class KeyStore {
   }
 
   getJson<T>(key: string): T | undefined {
-    const raw = this.values[key]
+    const raw = this.get(key)
     if (!raw) return undefined
     try {
       return JSON.parse(raw) as T
@@ -83,37 +88,48 @@ export class KeyStore {
     }
   }
 
-  setEntries(entries: Record<string, string>): void {
-    this.save({ ...this.values, ...entries })
+  setEntries(entries: Record<string, string>): Promise<void> {
+    return this.save({ ...this.values, ...entries })
   }
 
-  setJson(key: string, value: unknown): void {
-    this.setEntries({ [key]: JSON.stringify(value) })
+  setJson(key: string, value: unknown): Promise<void> {
+    return this.setEntries({ [key]: JSON.stringify(value) })
   }
 
-  delete(...keys: string[]): void {
-    this.assertReadable()
+  delete(...keys: string[]): Promise<void> {
     const next = { ...this.values }
     for (const key of keys) delete next[key]
-    if (!Object.keys(next).length) return this.clearAll()
-    this.save(next)
+    return this.save(next)
   }
 
-  clearAll(): void {
+  private async save(next: Record<string, string>): Promise<void> {
     this.assertReadable()
-    if (existsSync(this.file)) unlinkSync(this.file)
-    this.values = {}
-  }
-
-  private save(next: Record<string, string>): void {
-    this.assertAvailable()
-    const encrypted = Object.fromEntries(
-      Object.entries(next).map(([k, v]) => [k, this.cipher.encryptString(v).toString('base64')]),
-    )
-    const tmp = `${this.file}.tmp`
-    writeFileSync(tmp, `${JSON.stringify(encrypted, null, 2)}\n`, { mode: 0o600 })
-    renameSync(tmp, this.file)
-    this.values = next
+    this.saving = true
+    try {
+      const entries = Object.entries(next)
+      if (!entries.length) {
+        this.assertUnchanged()
+        if (this.contents) unlinkSync(this.file)
+        this.contents = undefined
+      } else {
+        if (!await this.cipher.isAsyncEncryptionAvailable()) {
+          throw new Error('系统安全存储不可用，未保存密钥。请检查系统钥匙串后重试')
+        }
+        const encrypted: Record<string, string> = Object.create(null)
+        for (const [key, value] of entries) {
+          encrypted[key] = (await this.cipher.encryptStringAsync(value)).toString('base64')
+        }
+        this.assertUnchanged()
+        const contents = Buffer.from(JSON.stringify(encrypted, null, 2) + '\n')
+        const tmp = this.file + '.tmp'
+        writeFileSync(tmp, contents, { mode: 0o600 })
+        renameSync(tmp, this.file)
+        this.contents = contents
+      }
+      this.values = next
+    } finally {
+      this.saving = false
+    }
   }
 }
 

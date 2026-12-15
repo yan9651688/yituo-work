@@ -127,18 +127,24 @@ function resolveOrigin(): string {
   return YITUO_PROD_ORIGIN
 }
 
-/** 仅在无头/沙箱自动化测试环境 safeStorage 不可用时降级到隔离内存加密器；常规/打包运行强制使用系统 safeStorage */
 function createCipher(): SecretCipher {
-  if (!isDevSandbox || !testHome || safeStorage.isEncryptionAvailable()) {
-    return safeStorage
+  if (process.platform !== 'linux') return safeStorage
+  if (testHome && !safeStorage.isEncryptionAvailable()) {
+    return {
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async value => Buffer.from('devtest:' + value),
+      decryptStringAsync: async data => {
+        const text = data.toString()
+        if (!text.startsWith('devtest:')) throw new Error(CONNECTION_READ_ERROR)
+        return { result: text.slice(8) }
+      },
+    }
   }
   return {
-    isEncryptionAvailable: () => true,
-    encryptString: (v: string) => Buffer.from(`devtest:${v}`, 'utf8'),
-    decryptString: (b: Buffer) => {
-      const s = b.toString('utf8')
-      return s.startsWith('devtest:') ? s.slice(8) : s
-    },
+    isAsyncEncryptionAvailable: async () => safeStorage.isEncryptionAvailable() &&
+      safeStorage.getSelectedStorageBackend() !== 'basic_text',
+    encryptStringAsync: async value => safeStorage.encryptString(value),
+    decryptStringAsync: async data => ({ result: safeStorage.decryptString(data) }),
   }
 }
 
@@ -147,6 +153,7 @@ if (!gotLock) app.quit()
 
 let mainWindow: BrowserWindow | undefined
 let keys: KeyStore
+let readingConnections: Promise<void> | undefined
 let state: AppStateStore
 let petService: PetCatalogService
 let skillService: SkillCatalogService
@@ -192,8 +199,17 @@ function openTrustedExternal(rawUrl: string): Promise<void> {
   return shell.openExternal(url.href)
 }
 
-function loadConnections(userDataDir: string): void {
-  keys = new KeyStore(userDataDir, createCipher())
+function loadConnections(): Promise<void> {
+  send('auth:reading-storage', true)
+  readingConnections ??= restoreConnections().finally(() => {
+    readingConnections = undefined
+    send('auth:reading-storage', false)
+  })
+  return readingConnections
+}
+
+async function restoreConnections(): Promise<void> {
+  keys = await KeyStore.open(app.getPath('userData'), createCipher())
   const user = keys.getJson<YituoAuthUser>('auth:user')
   if (keys.unreadable) {
     authState = { phase: 'error', code: 'storage_unreadable', message: CONNECTION_READ_ERROR }
@@ -583,21 +599,29 @@ function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: 
     if (!mainWindow || event.sender !== mainWindow.webContents) {
       throw new Error('已拒绝未知来源的 IPC 请求')
     }
+    if ((!keys || readingConnections) && channel !== 'app:bootstrap' && channel !== 'auth:quit-reading') {
+      throw new Error('正在读取连接，请稍后重试')
+    }
     return listener(event, ...args)
   })
 }
 
 function registerIpc(): void {
   handle('app:bootstrap', async () => {
+    if (!keys || readingConnections) await loadConnections()
     if (readTokenPool().length > 0 && cachedModels.length === 0) {
       await refreshPoolModelsAndPricing()
     }
     return buildBootstrap()
   })
 
+  handle('auth:quit-reading', () => {
+    if (readingConnections) app.quit()
+  })
+
   handle('auth:retry-storage', async () => {
     if (keys.unreadable) {
-      loadConnections(app.getPath('userData'))
+      await loadConnections()
       if (readTokenPool().length) await refreshPoolModelsAndPricing()
     }
     return buildBootstrap()
@@ -605,7 +629,7 @@ function registerIpc(): void {
 
   handle('auth:backup-storage', async () => {
     keys.backupUnreadable()
-    loadConnections(app.getPath('userData'))
+    await loadConnections()
     return buildBootstrap()
   })
 
@@ -651,7 +675,7 @@ function registerIpc(): void {
       username: label,
       display_name: label,
     }
-    keys.setEntries({
+    await keys.setEntries({
       'auth:key': apiKey,
       'auth:base_url': baseUrl,
       'auth:group': 'byok',
@@ -665,7 +689,7 @@ function registerIpc(): void {
 
   handle('auth:logout', async () => {
     await authClient.cancel()
-    keys.delete('auth:key', 'auth:user', 'auth:group', 'auth:base_url')
+    await keys.delete('auth:key', 'auth:user', 'auth:group', 'auth:base_url')
     authState = { phase: 'idle' }
     send('auth:changed', authState)
     await refreshPoolModelsAndPricing()
@@ -703,7 +727,7 @@ function registerIpc(): void {
       apiKey,
       baseUrl,
     })
-    keys.setJson('tokens:manual', manuals)
+    await keys.setJson('tokens:manual', manuals)
     await refreshPoolModelsAndPricing()
     return buildBootstrap()
   })
@@ -711,7 +735,7 @@ function registerIpc(): void {
   handle('tokens:remove-manual', async (_e, tokenId) => {
     const id = String(tokenId ?? '')
     const manuals = (keys.getJson<StoredManualToken[]>('tokens:manual') ?? []).filter((m) => m.id !== id)
-    keys.setJson('tokens:manual', manuals)
+    await keys.setJson('tokens:manual', manuals)
     await refreshPoolModelsAndPricing()
     return buildBootstrap()
   })
@@ -1123,7 +1147,6 @@ if (gotLock) {
     origin = resolveOrigin()
     const userDataDir = app.getPath('userData')
     state = new AppStateStore(userDataDir)
-    loadConnections(userDataDir)
     petService = new PetCatalogService(userDataDir)
     skillService = new SkillCatalogService({
       ...(testHome ? { userSkillsDir: join(testHome, '.yituo-work-skills') } : {}),
@@ -1145,7 +1168,7 @@ if (gotLock) {
           send('auth:changed', next)
         },
         onSaveGrant: async (grant) => {
-          keys.setEntries({
+          await keys.setEntries({
             'auth:key': grant.apiKey,
             'auth:base_url': grant.baseUrl,
             'auth:group': grant.group,
@@ -1191,10 +1214,6 @@ if (gotLock) {
     })
 
     if (state.needsRecovery) state.recover(await worker.call<RecoveredIndex>('recover-index'))
-
-    if (readTokenPool().length > 0) {
-      await refreshPoolModelsAndPricing().catch(() => undefined)
-    }
 
     registerIpc()
     mainWindow = createWindow()

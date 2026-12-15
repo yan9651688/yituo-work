@@ -5,8 +5,55 @@ import { packagedExecutable } from './packaged-executable'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import manifest from '../../package.json' with { type: 'json' }
+import { MockYituoDesktopServer } from '../../dev/mock-gateway'
 
 const ROOT = resolve(import.meta.dirname, '../..')
+
+test('同一签名下可以读回旧版同步加密的测试连接，原文件保持不变', async () => {
+  const executablePath = packagedExecutable()
+  const home = mkdtempSync(join(tmpdir(), 'work-legacy-'))
+  const file = join(home, 'secrets.json')
+  const synthetic = 'sk-e2e-mixed-legacy'
+  const server = new MockYituoDesktopServer(synthetic)
+  const origin = await server.start()
+  const launch = () => electron.launch({ executablePath, args: ['--user-data-dir=' + home] })
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch()
+    const initial = await app.firstWindow()
+    await runInBackground(app)
+    await expect(initial.getByTestId('btn-toggle-byok')).toBeVisible()
+    const legacy = await app.evaluate(({ safeStorage }, entries) => {
+      return JSON.stringify(Object.fromEntries(Object.entries(entries).map(([name, text]) =>
+        [name, safeStorage.encryptString(text).toString('base64')])))
+    }, {
+      'auth:key': synthetic,
+      'auth:base_url': origin + '/v1',
+      'auth:group': 'byok',
+      'auth:user': JSON.stringify({ id: 0, username: 'local', display_name: '兼容测试' }),
+    })
+    expect(legacy).not.toContain(synthetic)
+    await app.close()
+    writeFileSync(file, legacy, { mode: 0o600 })
+    app = await launch()
+    const page = await app.firstWindow()
+    await runInBackground(app)
+    await expect(page.getByTestId('composer-input')).toBeVisible()
+    const data = await page.evaluate(() => window.yituoWork.bootstrap())
+    expect(data.auth.phase).toBe('authenticated')
+    expect(data.models).toHaveLength(4)
+    expect(JSON.stringify(data)).not.toContain(synthetic)
+    await page.getByTestId('composer-input').fill('你好')
+    await page.getByTestId('btn-send').click()
+    await expect.poll(() => server.requests.length).toBeGreaterThan(0)
+    await expect(page.getByTestId('turn-usage')).toBeVisible()
+    expect(readFileSync(file, 'utf8')).toBe(legacy)
+  } finally {
+    await app?.close()
+    await server.stop()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
 
 test('打包版在隔离目录启动，检查初始会话、资源和进程隔离', async () => {
   const executablePath = packagedExecutable()

@@ -4,7 +4,7 @@
  * - 开源用户可点击展开 BYOK，使用 OpenAI / Anthropic / DeepSeek 或任意兼容网关密钥直接进入。
  */
 
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useWorkbenchStore } from '../stores/workbench'
 import { BrandMark } from './BrandMark'
 
@@ -13,6 +13,41 @@ const BYOK_PRESETS = [
   { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com' },
   { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
 ] as const
+
+export function ConnectionWait({ children }: { children: ReactNode }) {
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const unsubscribe = window.yituoWork.onReadingConnections(reading => {
+      if (reading) {
+        timer ??= setTimeout(() => setWaiting(true), 1800)
+      } else {
+        clearTimeout(timer)
+        timer = undefined
+        setWaiting(false)
+      }
+    })
+    return () => {
+      clearTimeout(timer)
+      unsubscribe()
+    }
+  }, [])
+  if (!waiting) return children
+  return (
+    <div className="yw-fade-in flex flex-col items-center gap-4">
+      <div role="status" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
+        正在读取连接，请查看系统授权提示
+      </div>
+      <button
+        type="button"
+        className="yw-transition yw-btn-secondary h-9 cursor-pointer rounded-[10px] px-4 text-[13px]"
+        onClick={() => void window.yituoWork.quitWhileReading()}
+      >
+        退出应用
+      </button>
+    </div>
+  )
+}
 
 function ConnectionRecovery({ message }: { message: string }) {
   const applyBootstrap = useWorkbenchStore(s => s.applyBootstrap)
@@ -39,31 +74,33 @@ function ConnectionRecovery({ message }: { message: string }) {
     changed: '未完成备份，请重试读取',
   }
   return (
-    <div className="flex flex-col gap-4">
-      <div role="alert" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
-        {status[step]}
-      </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => void recover()}
-          className="yw-transition yw-btn-primary h-10 flex-1 cursor-pointer rounded-[10px] text-[13.5px] font-medium"
-        >
-          {pending ? '处理中…' : confirming ? '确认备份' : '重试读取'}
-        </button>
-        {(step === 'retry' || confirming) && (
+    <ConnectionWait>
+      <div className="flex flex-col gap-4">
+        <div role="alert" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
+          {status[step]}
+        </div>
+        <div className="flex gap-2">
           <button
             type="button"
             disabled={pending}
-            onClick={() => setStep(confirming ? 'retry' : 'confirm')}
-            className="yw-transition yw-btn-secondary h-10 flex-1 cursor-pointer rounded-[10px] text-[13.5px] font-medium"
+            onClick={() => void recover()}
+            className="yw-transition yw-btn-primary h-10 flex-1 cursor-pointer rounded-[10px] text-[13.5px] font-medium"
           >
-            {confirming ? '取消' : '备份重连'}
+            {pending ? '处理中…' : confirming ? '确认备份' : '重试读取'}
           </button>
-        )}
+          {(step === 'retry' || confirming) && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setStep(confirming ? 'retry' : 'confirm')}
+              className="yw-transition yw-btn-secondary h-10 flex-1 cursor-pointer rounded-[10px] text-[13.5px] font-medium"
+            >
+              {confirming ? '取消' : '备份重连'}
+            </button>
+          )}
+        </div>
       </div>
-    </div>
+    </ConnectionWait>
   )
 }
 
