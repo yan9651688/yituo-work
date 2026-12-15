@@ -16,6 +16,7 @@ import type {
   AppSettings,
   BootstrapPayload,
   CompactionProgressPayload,
+  ConnectionActivity,
   LoginByokInput,
   ModelPoolTopology,
   PendingApprovalEnvelope,
@@ -76,6 +77,7 @@ export interface ActiveToolView {
 
 interface WorkbenchState {
   ready: boolean
+  connectionActivity: ConnectionActivity
   isDev: boolean
   appName: string
   version: string
@@ -320,6 +322,7 @@ function openThread(s: WorkbenchState, snapshot: ThreadSnapshot, skills: SkillDe
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   ready: false,
+  connectionActivity: 'idle',
   isDev: false,
   appName: '易拓·Work',
   version: '0.1.0',
@@ -413,6 +416,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   async init() {
     for (const u of unsubscribers) u()
     unsubscribers = [
+      window.yituoWork.onConnectionActivity(connectionActivity => set({ connectionActivity })),
       window.yituoWork.onAuthChanged((auth) => {
         set({ auth })
         if (auth.phase === 'authenticated') {

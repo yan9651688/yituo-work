@@ -569,6 +569,7 @@ function ConnectionSelect(props: {
 
 export function SettingsModal() {
   const open = useWorkbenchStore((s) => s.settingsOpen)
+  const savingConnection = useWorkbenchStore(s => s.connectionActivity === 'saving')
   const initialFocus = useWorkbenchStore((s) => s.settingsInitialFocus)
   const auth = useWorkbenchStore((s) => s.auth)
   const tokens = useWorkbenchStore((s) => s.tokens)
@@ -913,6 +914,7 @@ export function SettingsModal() {
                     </button>
                   </div>
 
+                  {savingConnection && <div role="status" className="text-xs">如有系统授权提示，请先处理</div>}
                   {logoutError && (
                     <div role="alert" className="text-[12px]" style={{ color: 'var(--status-err-fg)' }}>
                       退出失败，连接已保留
@@ -1060,6 +1062,7 @@ export function SettingsModal() {
                   </button>
                 </div>
 
+                {savingConnection && <div role="status" className="text-xs">如有系统授权提示，请先处理</div>}
                 {tokens.map((t) => (
                   <div
                     key={t.id}

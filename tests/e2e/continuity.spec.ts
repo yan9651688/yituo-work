@@ -408,8 +408,17 @@ test('两项目四模型，审批中止、用量、长期记忆与重启接续',
         expect(readFileSync(connectionFile)).toEqual(savedConnections)
         console.log('Storage pending. Window responsive. Backup and logout blocked. Original unchanged.')
         if (previous && process.env.GITHUB_ACTIONS === 'true') {
-          app.process().kill('SIGKILL')
+          try {
+            await page.reload()
+            await expect(page.getByRole('status')).toContainText('系统授权', { timeout: 5000 })
+            expect(readFileSync(connectionFile).equals(savedConnections)).toBe(true)
+            await shot('04-wait-after-reload')
+            console.log('Storage wait survives reload. Connection unchanged.')
+          } finally {
+            app.process().kill('SIGKILL')
+          }
           console.log('Stopped the isolated test instance. Resume unverified.')
+          throw new Error('系统仍在等待读取连接，未验证跨版本接续')
         }
       }
       throw error

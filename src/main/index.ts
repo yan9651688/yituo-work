@@ -58,6 +58,7 @@ import type {
   AddManualTokenInput,
   AppSettings,
   BootstrapPayload,
+  ConnectionActivity,
   CompactThreadResult,
   EstimateCostInput,
   LoginByokInput,
@@ -143,6 +144,7 @@ if (!gotLock) app.quit()
 let mainWindow: BrowserWindow | undefined
 let keys: KeyStore
 let readingConnections: Promise<void> | undefined
+let connectionActivity: ConnectionActivity = 'idle'
 let state: AppStateStore
 let petService: PetCatalogService
 let skillService: SkillCatalogService
@@ -188,11 +190,25 @@ function openTrustedExternal(rawUrl: string): Promise<void> {
   return shell.openExternal(url.href)
 }
 
+async function trackStorage(activity: 'reading' | 'saving', work: () => Promise<void>): Promise<void> {
+  const timer = setTimeout(() => {
+    connectionActivity = activity
+    send('auth:storage-activity', activity)
+  }, 1800)
+  try {
+    await work()
+  } finally {
+    clearTimeout(timer)
+    if (connectionActivity !== 'idle') {
+      connectionActivity = 'idle'
+      send('auth:storage-activity', connectionActivity)
+    }
+  }
+}
+
 function loadConnections(): Promise<void> {
-  send('auth:reading-storage', true)
-  readingConnections ??= restoreConnections().finally(() => {
+  readingConnections ??= trackStorage('reading', restoreConnections).finally(() => {
     readingConnections = undefined
-    send('auth:reading-storage', false)
   })
   return readingConnections
 }
@@ -211,9 +227,8 @@ async function restoreConnections(): Promise<void> {
 
 async function saveConnections(update: () => Promise<void>): Promise<void> {
   keys.assertReadable()
-  const timer = setTimeout(() => send('auth:saving-storage', true), 1800)
   try {
-    await update()
+    await trackStorage('saving', update)
   } catch (err) {
     if (keys.unreadable) {
       cachedTokensMeta = []
@@ -223,9 +238,6 @@ async function saveConnections(update: () => Promise<void>): Promise<void> {
       send('auth:changed', authState)
     }
     throw err
-  } finally {
-    clearTimeout(timer)
-    send('auth:saving-storage', false)
   }
 }
 
@@ -619,6 +631,7 @@ function registerIpc(): void {
   }
 
   handle('app:bootstrap', () => {
+    send('auth:storage-activity', connectionActivity)
     initializing ??= initialize().finally(() => { initializing = undefined })
     return initializing
   })

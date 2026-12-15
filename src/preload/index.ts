@@ -63,8 +63,7 @@ const api: WorkDesktopApi = {
   debugCrashWorker: () => invoke('debug:crash-worker'),
 
   onAuthChanged: (listener) => subscribe('auth:changed', listener),
-  onReadingConnections: (listener) => subscribe('auth:reading-storage', listener),
-  onSavingConnections: (listener) => subscribe('auth:saving-storage', listener),
+  onConnectionActivity: (listener) => subscribe('auth:storage-activity', listener),
   onWorkerEvent: (listener) => subscribe('worker:event', listener),
   onWorkerStatus: (listener) => subscribe('worker:status', listener),
   onApprovalRequest: (listener) => subscribe('worker:approval', listener),

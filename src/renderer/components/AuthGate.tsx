@@ -4,7 +4,7 @@
  * - 开源用户可点击展开 BYOK，使用 OpenAI / Anthropic / DeepSeek 或任意兼容网关密钥直接进入。
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useWorkbenchStore } from '../stores/workbench'
 import { BrandMark } from './BrandMark'
 
@@ -14,28 +14,14 @@ const BYOK_PRESETS = [
   { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
 ] as const
 
-export function ConnectionWait({ children }: { children: ReactNode }) {
-  const [waiting, setWaiting] = useState(false)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const unsubscribe = window.yituoWork.onReadingConnections(reading => {
-      if (reading) {
-        timer ??= setTimeout(() => setWaiting(true), 1800)
-      } else {
-        clearTimeout(timer)
-        timer = undefined
-        setWaiting(false)
-      }
-    })
-    return () => {
-      clearTimeout(timer)
-      unsubscribe()
-    }
-  }, [])
-  if (!waiting) return children
+export function ConnectionWait({ children }: { children?: ReactNode }) {
+  const activity = useWorkbenchStore(s => s.connectionActivity)
+  if (activity === 'idle') return children
   return (
     <div role="status" className="yw-fade-in flex flex-col items-center gap-1">
-      <span className="text-[14px] font-medium" style={{ color: 'var(--text-primary)' }}>正在读取连接</span>
+      <span className="text-[14px] font-medium" style={{ color: 'var(--text-primary)' }}>
+        {activity === 'reading' ? '正在读取连接' : '正在保存连接'}
+      </span>
       <span className="text-[13px]" style={{ color: 'var(--text-secondary)' }}>如有系统授权提示，请先处理</span>
     </div>
   )
@@ -109,8 +95,7 @@ export function AuthGate() {
   const [byokKey, setByokKey] = useState('')
   const [byokLabel, setByokLabel] = useState('')
   const [byokBusy, setByokBusy] = useState(false)
-  const [saving, setSaving] = useState(false)
-  useEffect(() => window.yituoWork.onSavingConnections(setSaving), [])
+  const saving = useWorkbenchStore(s => s.connectionActivity === 'saving')
   const [byokErr, setByokErr] = useState<string | null>(null)
 
   const submitByok = async (): Promise<void> => {
@@ -157,9 +142,7 @@ export function AuthGate() {
         </div>
 
         {saving ? (
-          <div role="status" className="text-[13px]" style={{ color: 'var(--text-primary)' }}>
-            正在保存连接，请查看系统授权提示
-          </div>
+          <ConnectionWait />
         ) : auth.phase === 'error' && auth.code === 'storage_unreadable' ? (
           <ConnectionRecovery message={auth.message} />
         ) : auth.phase === 'waiting' ? (

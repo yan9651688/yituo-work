@@ -169,6 +169,8 @@ export interface AppSettings {
   preferredBrainTokenId: string
 }
 
+export type ConnectionActivity = 'idle' | 'reading' | 'saving'
+
 export interface BootstrapPayload {
   version: string
   appId: string
@@ -309,8 +311,7 @@ export interface WorkDesktopApi {
   debugCrashWorker?(): Promise<void>
 
   onAuthChanged(listener: (state: DeviceAuthState) => void): () => void
-  onReadingConnections(listener: (reading: boolean) => void): () => void
-  onSavingConnections(listener: (saving: boolean) => void): () => void
+  onConnectionActivity(listener: (activity: ConnectionActivity) => void): () => void
   onWorkerEvent(listener: (env: WorkerStreamEnvelope) => void): () => void
   onWorkerStatus(listener: (status: { state: 'ready' | 'restarting' | 'recovered'; message?: string }) => void): () => void
   onApprovalRequest(listener: (req: PendingApprovalEnvelope) => void): () => void

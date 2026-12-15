@@ -178,3 +178,13 @@ it('配置中有无效字段时不请求系统解密', async () => {
   expect((await KeyStore.open(root, cipher)).unreadable).toBe(true)
   expect(decrypt).not.toHaveBeenCalled()
 })
+
+it('保存前已恢复配置时不再请求系统加密', async () => {
+  const { root, file, cipher } = fixture()
+  const store = await KeyStore.open(root, cipher)
+  writeFileSync(file, '{}')
+  await expect(store.setEntries({ test: 'stale' })).rejects.toThrow('已变化')
+  expect(cipher.isAsyncEncryptionAvailable).not.toHaveBeenCalled()
+  expect(store.unreadable).toBe(true)
+  expect(readFileSync(file, 'utf8')).toBe('{}')
+})

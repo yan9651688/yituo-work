@@ -112,8 +112,8 @@ export class KeyStore {
     this.saving = true
     try {
       const entries = Object.entries(next)
+      this.assertUnchanged()
       if (!entries.length) {
-        this.assertUnchanged()
         if (this.contents) unlinkSync(this.file)
         this.contents = undefined
       } else {
