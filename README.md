@@ -18,7 +18,9 @@ DeepSeek 从表格里读到 42 件库存。切到 Claude，告诉它新到 8 件
 
 [Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2)
 
-Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
+Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名。[Mac](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) 和 [Windows](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) 的公开包各通过 7 项桌面测试。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
+
+**Mac 升级提醒**　已保存连接的 1.2.1 用户请先保留旧安装包并备份数据。[升级复测](https://github.com/yan9651688/yituo-work/actions/runs/49473257403)中，1.2.2 打开旧配置时在窗口出现前超时。请勿删除已有会话和记忆。
 
 ## 开始任务
 
@@ -65,15 +67,15 @@ Work 比较直接执行与先规划再执行的预估费用。没有合适的低
 | 改代码并跑测试 | 5,720 | 4,394 | 1.1.0 与 1.2.2 本地模拟，五轮中位数 |
 | 同一任务加上 400 行旧日志 | 40,441 | 5,959 | 同上 |
 
-表中只算输入 Token。第一行在协议层预置两份回执，关闭显式提示缓存，比较网关报告的输入。Sonnet 减少 37.4%。[上一版同题](./docs/live-validation-1.2.1.md)的 Astra 减少 16.2%。后两行使用固定回复，按完整请求估算。
+表中只算输入 Token。第一行使用一组协议层对照。预置两份回执，关闭显式提示缓存，比较网关报告的输入。Sonnet 减少 37.4%。[上一版同题](./docs/live-validation-1.2.1.md)的 Astra 减少 16.2%。后两行使用固定回复，按完整请求估算。
 
-委派和压缩也会增加请求。一次短测试交给主模型分工，反而多用 305 个估算输入 Token。实际费用还取决于模型价格、缓存和输出。[查看对照方法](./docs/request-budget.md) · [查看真实请求结果](./docs/live-validation.md)
+委派和压缩也会增加请求。一次短测试交给主模型分工，反而多用 305 个估算输入 Token。实际费用还取决于模型价格、缓存和输出。网关用量与客户端请求体大小有时相差很大。[查看对照方法](./docs/request-budget.md) · [查看真实请求结果](./docs/live-validation.md)
 
 ### 如何验收
 
 主模型给出计划、读写范围、验收方法和轮次上限。只读任务只提供 `read`。受委派模型达到上限、连续两轮工具全部失败、请求失败或缺少所需证据时，主模型可接手。审批始终由客户端执行。预算允许时预留两轮给主模型核查和回答。测试验收依据可识别的测试命令及退出码，仍需检查测试覆盖了哪些行为。
 
-点开任意一轮回答下方的用量，查看输入、输出、缓存命中，以及规划和执行各次请求的服务商报告值。缓存命中包含在输入中。发送前的成本是估算值。实时价格不可用时标为「参考」。点选模型精估会单独调用按钮所示的辅助模型。没有真实用量时标为未报告。
+点开任意一轮回答下方的用量，查看输入、输出、缓存命中，以及规划和执行各次请求的服务商报告值。输入包括普通输入、缓存读取与缓存写入。发送前的成本是估算值。实时价格不可用时标为「参考」。点选模型精估会单独调用按钮所示的辅助模型。没有真实用量时标为未报告。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-delegation-dark.png" />

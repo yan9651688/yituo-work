@@ -75,6 +75,7 @@
 
 ## 复查与更新
 
+- 公开 [Mac](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) 与 [Windows](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) 安装包各通过 7 项本地模拟服务测试。见[测试范围](./installation.md#发布包验证)。
 - [打包端到端测试](../tests/e2e/connection-choice.spec.ts) 使用两个可区分的本地网关，核对同名模型切换、精估与摘要的真实请求去向。
 - [线上实测](./live-validation.md) 记录起始配置与实际调用路径。额外复测与正式分数分开。
 - [架构数据](../design/architecture.json) 为每个节点附上代码位置，固定到提交 `b516124`。更新代码后，先核对定位、调用关系和版本，再运行 `bun design/render-architecture.tsx` 生成中英文浅深色图。需要已安装项目依赖和 Chrome 或 Playwright Chromium。

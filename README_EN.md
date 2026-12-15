@@ -18,7 +18,9 @@ This example used the 1.2.2 desktop development build with live models and synth
 
 [Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.2/YituoWork-1.2.2-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.2)
 
-The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
+The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. The published [Mac build](https://github.com/yan9651688/yituo-work/actions/runs/49471221027) and [Windows installer](https://github.com/yan9651688/yituo-work/actions/runs/49471221665) each passed seven desktop tests with local model fixtures. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
+
+**Upgrading on Mac** · If you saved connections in 1.2.1, keep the previous installer and back up your data before upgrading. In a [separate upgrade test](https://github.com/yan9651688/yituo-work/actions/runs/49473257403), 1.2.2 timed out before showing its first window with the old profile. Keep your conversation and memory files intact.
 
 ## Start a task
 
@@ -61,7 +63,7 @@ You can pin the lead and helper to specific connections even when both offer the
 | Fix code and run tests | 5,720 | 4,394 | Local simulation on 1.1.0 and 1.2.2, median of five runs |
 | Same task after a 400-line log | 40,441 | 5,959 | Same local simulation |
 
-The first row compares gateway usage with two preloaded read results and explicit prompt caching disabled. Sonnet used 37.4% fewer input tokens. Astra used 16.2% fewer on the [same fixture in 1.2.1](./docs/live-validation-1.2.1.md). The other rows use fixed replies and estimate tokens in complete request bodies.
+The first row compares one pair of requests with two preloaded read results and explicit prompt caching disabled. Sonnet used 37.4% fewer input tokens. Astra used 16.2% fewer on the [same fixture in 1.2.1](./docs/live-validation-1.2.1.md). The other rows use fixed replies and estimate tokens in complete request bodies.
 
 Planning and compression add calls. In a small test task, delegation added 305 estimated input tokens. Actual charges depend on prices, caching and output. [Local comparison](./docs/request-budget.md) · [Live results](./docs/live-validation.md)
 
@@ -69,7 +71,7 @@ Planning and compression add calls. In a small test task, delegation added 305 e
 
 A delegation sets a plan, tool access, a verification requirement and a turn limit. A read-only delegate receives only `read`. The lead can take over when the delegate exhausts its budget, fails a request, has two consecutive rounds of failed tools, or lacks evidence. When possible, Work reserves two turns for the lead to check and reply. The client enforces approvals. Test evidence uses recognized test commands and their exit status. It cannot establish test coverage.
 
-Expand any usage row for input, output, cache hits and a per-request breakdown. Input includes cached tokens. Preflight prices are estimates. A reference label indicates fallback rates. Asking for a refined estimate sends a separate request to the helper named on that button.
+Expand any usage row for input, output, cache hits and a per-request breakdown. Input includes uncached tokens, cache reads and cache writes. Reported usage can vary substantially even for requests of similar size. Preflight prices are estimates. A reference label indicates fallback rates. Asking for a refined estimate sends a separate request to the helper named on that button.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-delegation-dark.png" />
