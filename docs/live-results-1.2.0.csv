@@ -1,0 +1,179 @@
+run,starting_model,scenario,passed,stop,answer_format,payload_check,model_path,requests,empty_responses,input_including_cache,output,cache_read,cache_write,completed_tools,denials,test_exit_zero,elapsed_ms
+initial,deepseek-v4.1-flash,full,1,stop,exact,True,Flash,1,0,2723,55,2688,0,,0,0,1730
+initial,deepseek-v4.1-flash,folded,1,stop,exact,True,Flash,1,0,1614,134,0,0,,0,0,1644
+initial,deepseek-v4.1-flash,handoff,1,stop,exact,True,Sonnet,1,0,560,7,126,127,,0,0,5007
+initial,deepseek-v4.1-flash,memory,1,stop,exact,True,Flash,1,0,495,53,0,0,,0,0,1215
+initial,deepseek-v4.1-flash,paused,1,stop,exact,True,Flash,1,0,448,74,0,0,,0,0,1218
+initial,deepseek-v4.1-flash,removed,1,stop,exact,True,Flash,1,0,498,142,0,0,,0,0,4118
+initial,deepseek-v4.1-flash,restored,1,stop,exact,True,Flash,1,0,471,60,0,0,,0,0,2316
+initial,deepseek-v4.1-flash,switch,1,stop,exact,,Flash > Flash > Sonnet,3,0,1532,106,548,81,read,0,0,5128
+initial,deepseek-v4.1-flash,compact,1,stop,exact,,Flash > Flash > Sonnet,3,0,2237,101,980,91,,0,0,7385
+initial,deepseek-v4.1-flash,direct,1,stop,exact,,Flash,1,0,774,62,0,0,,0,0,1271
+initial,deepseek-v4.1-flash,delegate,0,stop,exact,,Flash > Flash > Flash,3,0,1379,678,512,0,read,0,0,6871
+initial,deepseek-v4.1-flash,verify,1,stop,,,Flash > Astra > Astra > Astra > Astra,5,0,20063,389,18578,0,read > edit > bash,0,1,73158
+initial,deepseek-v4.1-flash,read,1,stop,exact,,Flash > Flash,2,0,993,91,0,0,read,0,0,4664
+initial,deepseek-v4.1-flash,directory,1,stop,exact,,Flash > Flash > Flash,3,0,1689,186,512,0,read > read,0,0,7112
+initial,deepseek-v4.1-flash,write,1,stop,,,Flash > Flash > Flash,3,0,2699,169,0,0,read > write,0,0,13012
+initial,deepseek-v4.1-flash,edit,1,stop,exact,,Flash > Flash > Flash > Flash,4,0,3703,211,1664,0,read > edit > bash,0,0,6104
+initial,deepseek-v4.1-flash,bash,1,stop,exact,,Flash > Flash,2,0,1696,108,768,0,bash,0,0,3617
+initial,deepseek-v4.1-flash,deny,1,stop,exact,,Flash > Flash > Sonnet,3,0,2648,210,397,42,read,1,0,6775
+initial,deepseek-v4.1-flash,attachment,1,stop,exact,,Flash,1,0,503,68,0,0,,0,0,1142
+initial,claude-sonnet-4-6,full,0,error,other,True,Sonnet,1,1,2792,1,60,3,,0,0,2993
+initial,claude-sonnet-4-6,folded,1,stop,exact,True,Sonnet,1,0,1629,1,60,3,,0,0,4810
+initial,claude-sonnet-4-6,handoff,1,stop,exact,True,Sol,1,0,264,31,0,0,,0,0,12987
+initial,claude-sonnet-4-6,memory,1,stop,exact,True,Sonnet,1,0,537,7,127,103,,0,0,4787
+initial,claude-sonnet-4-6,paused,1,stop,exact,True,Sonnet,1,0,465,2,127,31,,0,0,4445
+initial,claude-sonnet-4-6,removed,1,stop,exact,True,Sonnet,1,0,532,6,127,98,,0,0,4220
+initial,claude-sonnet-4-6,restored,0,error,other,True,Sonnet > Sonnet,2,2,994,4,252,128,,0,0,7454
+initial,claude-sonnet-4-6,switch,1,stop,exact,,Sonnet > Sonnet > Sonnet > Sol,4,1,1691,54,404,71,read,0,0,67248
+initial,claude-sonnet-4-6,compact,0,error,other,,Sonnet > Sonnet,2,2,1526,6,476,66,,0,0,7711
+initial,claude-sonnet-4-6,direct,1,stop,exact,,Flash,1,0,773,25,0,0,,0,0,1376
+initial,claude-sonnet-4-6,delegate,1,stop,exact,,Sonnet > Flash > Flash,3,0,1626,203,696,8,read,0,0,13340
+initial,claude-sonnet-4-6,verify,1,stop,,,Sonnet > Sonnet > Sonnet > Sonnet > Sonnet > Sonnet > Sonnet,7,3,6369,201,2677,327,read > edit > bash,0,1,33415
+initial,claude-sonnet-4-6,read,1,stop,exact,,Sonnet > Sonnet,2,0,1013,19,305,86,read,0,0,9288
+initial,claude-sonnet-4-6,directory,1,stop,exact,,Sonnet > Sonnet > Sonnet > Sonnet > Sonnet,5,2,2679,35,890,214,read > read,0,0,23920
+initial,claude-sonnet-4-6,write,0,error,,,Sonnet > Sonnet > Sonnet > Sonnet,4,2,3301,38,1158,132,read > write,0,0,23690
+initial,claude-sonnet-4-6,edit,1,stop,exact,,Sonnet > Sonnet > Sonnet > Sonnet > Sonnet > Sonnet,6,2,5069,81,1825,223,read > edit > bash,0,0,26258
+initial,claude-sonnet-4-6,bash,1,stop,exact,,Sonnet > Sonnet,2,0,1593,21,524,76,bash,0,0,9425
+initial,claude-sonnet-4-6,deny,0,error,,,Sonnet > Sonnet,2,2,1552,6,478,90,,0,0,6900
+initial,claude-sonnet-4-6,attachment,1,stop,exact,,Sonnet > Sonnet,2,1,1064,6,252,198,,0,0,8378
+initial,gpt-5.6-sol,full,1,stop,exact,True,Sol,1,0,2425,17,2275,0,,0,0,8162
+initial,gpt-5.6-sol,folded,1,stop,exact,True,Sol,1,0,1319,29,1250,0,,0,0,15492
+initial,gpt-5.6-sol,handoff,1,stop,exact,True,Astra,1,0,4640,9,0,0,,0,0,10757
+initial,gpt-5.6-sol,memory,1,stop,exact,True,Sol,1,0,249,9,0,0,,0,0,9525
+initial,gpt-5.6-sol,paused,1,stop,exact,True,Sol,1,0,189,25,0,0,,0,0,10214
+initial,gpt-5.6-sol,removed,1,stop,exact,True,Sol,1,0,241,40,0,0,,0,0,13018
+initial,gpt-5.6-sol,restored,1,stop,exact,True,Sol,1,0,210,6,0,0,,0,0,11367
+initial,gpt-5.6-sol,switch,1,stop,exact,,Sol > Sol > Astra,3,0,5115,98,4435,0,read,0,0,63500
+initial,gpt-5.6-sol,compact,1,stop,exact,,Sol > Sol > Astra,3,0,5541,52,0,0,,0,0,53036
+initial,gpt-5.6-sol,direct,1,stop,exact,,Flash,1,0,775,37,0,0,,0,0,1867
+initial,gpt-5.6-sol,delegate,1,stop,exact,,Sol > Flash > Sol,3,0,1812,1076,0,0,read,0,0,20193
+initial,gpt-5.6-sol,verify,1,stop,,,Sol > Astra > Astra > Astra > Astra,5,0,20387,492,14021,0,read > edit > bash,0,1,16945
+initial,gpt-5.6-sol,read,1,stop,exact,,Sol > Sol,2,0,477,92,0,0,read,0,0,63742
+initial,gpt-5.6-sol,directory,1,stop,exact,,Sol > Sol > Sol,3,0,820,73,0,0,read > read,0,0,11291
+initial,gpt-5.6-sol,write,0,length,,,Sol > Sol > Sol > Sol > Sol > Sol,6,0,3228,188,0,0,read > read > read > read > read > write,0,0,29422
+initial,gpt-5.6-sol,edit,1,stop,exact,,Sol > Sol > Sol > Sol > Sol,5,0,2680,207,0,0,read > edit > bash,0,0,137666
+initial,gpt-5.6-sol,bash,1,stop,exact,,Sol > Sol,2,0,845,35,0,0,bash,0,0,7143
+initial,gpt-5.6-sol,deny,1,stop,exact,,Sol > Sol > Astra,3,0,5862,102,0,0,read,1,0,11434
+initial,gpt-5.6-sol,attachment,1,stop,exact,,Sol,1,0,239,7,0,0,,0,0,4022
+initial,gpt-6.3-astra,full,1,stop,exact,True,Astra,1,0,6794,5,6336,0,,0,0,21473
+initial,gpt-6.3-astra,folded,1,stop,exact,True,Astra,1,0,5688,5,4352,0,,0,0,12340
+initial,gpt-6.3-astra,handoff,1,stop,exact,True,Flash,1,0,514,95,0,0,,0,0,1991
+initial,gpt-6.3-astra,memory,1,stop,exact,True,Astra,1,0,4626,9,0,0,,0,0,8916
+initial,gpt-6.3-astra,paused,1,stop,exact,True,Astra,1,0,4566,5,0,0,,0,0,12708
+initial,gpt-6.3-astra,removed,1,stop,exact,True,Astra,1,0,4619,35,0,0,,0,0,8006
+initial,gpt-6.3-astra,restored,1,stop,exact,True,Astra,1,0,4590,6,4269,0,,0,0,14191
+initial,gpt-6.3-astra,switch,1,stop,exact,,Astra > Astra > Flash,3,0,9732,75,4304,0,read,0,0,6854
+initial,gpt-6.3-astra,compact,1,stop,exact,,Astra > Astra > Flash,3,0,10167,73,4504,0,,0,0,28657
+initial,gpt-6.3-astra,direct,1,stop,exact,,Flash,1,0,773,31,0,0,,0,0,2711
+initial,gpt-6.3-astra,delegate,1,stop,exact,,Astra > Flash > Flash,3,0,1261,112,0,0,read,0,0,8697
+initial,gpt-6.3-astra,verify,1,stop,,,Astra > Sol > Sol > Sol > Sol > Astra,6,0,7803,464,0,0,read > edit > bash,0,1,82437
+initial,gpt-6.3-astra,read,1,stop,exact,,Astra > Astra,2,0,9213,89,4323,0,read,0,0,18972
+initial,gpt-6.3-astra,directory,1,stop,exact,,Astra > Astra > Astra,3,0,13927,87,13148,0,read > read,0,0,84755
+initial,gpt-6.3-astra,write,1,stop,,,Astra > Astra > Astra,3,0,14483,65,9105,0,read > write,0,0,11953
+initial,gpt-6.3-astra,edit,1,stop,exact,,Astra > Astra > Astra > Astra,4,0,19434,180,18315,0,read > edit > bash,0,0,74043
+initial,gpt-6.3-astra,bash,1,stop,exact,,Astra > Astra,2,0,9593,71,9005,0,bash,0,0,26991
+initial,gpt-6.3-astra,deny,1,stop,exact,,Astra > Astra > Flash,3,0,10698,342,9024,0,read,1,0,29688
+initial,gpt-6.3-astra,attachment,1,stop,exact,,Astra,1,0,4618,7,0,0,,0,0,2616
+release,deepseek-v4.1-flash,full,1,stop,exact,True,Flash,1,0,2723,3,0,0,,0,0,935
+release,deepseek-v4.1-flash,folded,1,stop,exact,True,Flash,1,0,1614,339,256,0,,0,0,7023
+release,deepseek-v4.1-flash,changed,1,stop,exact,True,Flash,1,0,2618,292,0,0,,0,0,2629
+release,deepseek-v4.1-flash,handoff,1,stop,exact,True,Sonnet,1,0,561,7,127,127,,0,0,3396
+release,deepseek-v4.1-flash,memory,1,stop,exact,True,Flash,1,0,496,57,0,0,,0,0,891
+release,deepseek-v4.1-flash,collected,1,stop,exact,True,Flash > Sonnet > Sonnet,3,1,1925,61,254,182,,0,0,9239
+release,deepseek-v4.1-flash,paused,1,stop,exact,True,Flash,1,0,447,79,0,0,,0,0,1048
+release,deepseek-v4.1-flash,removed,1,stop,exact,True,Flash,1,0,500,138,0,0,,0,0,1674
+release,deepseek-v4.1-flash,restored,1,stop,exact,True,Flash,1,0,472,97,0,0,,0,0,4024
+release,deepseek-v4.1-flash,switch,1,stop,exact,,Flash > Flash > Sonnet,3,0,1536,73,548,81,read,0,0,6322
+release,deepseek-v4.1-flash,compact,1,stop,exact,,Flash > Flash > Sonnet,3,0,2256,67,980,91,,0,0,6079
+release,deepseek-v4.1-flash,direct,1,stop,exact,,Flash,1,0,774,38,0,0,,0,0,780
+release,deepseek-v4.1-flash,economy,1,stop,exact,True,Flash > Flash,2,0,978,60,384,0,read,0,0,2725
+release,deepseek-v4.1-flash,delegate,0,stop,exact,,Flash > Flash,2,0,1064,123,512,0,read,0,0,3390
+release,deepseek-v4.1-flash,verify,1,stop,exact,,Flash > Flash > Flash > Flash,4,0,3799,179,1664,0,read > edit > bash,0,1,7170
+release,deepseek-v4.1-flash,read,1,stop,exact,,Flash > Flash,2,0,1043,206,0,0,read,0,0,4436
+release,deepseek-v4.1-flash,directory,1,stop,exact,,Flash > Flash > Flash,3,0,1811,250,0,0,read > read,0,0,9245
+release,deepseek-v4.1-flash,write,1,stop,exact,,Flash > Flash > Flash,3,0,2787,240,1792,0,read > write,0,0,6694
+release,deepseek-v4.1-flash,edit,1,stop,exact,,Flash > Flash > Flash > Flash,4,0,3698,181,1664,0,read > edit > bash,0,0,15813
+release,deepseek-v4.1-flash,bash,1,stop,exact,,Flash > Flash,2,0,1703,113,896,0,bash,0,0,8072
+release,deepseek-v4.1-flash,interrupted,1,stop,exact,True,Flash > Sonnet > Sonnet,3,0,2608,144,728,74,write > read,0,0,13451
+release,deepseek-v4.1-flash,deny,1,stop,exact,,Flash > Flash > Sonnet,3,0,2666,316,402,42,read,1,0,7922
+release,deepseek-v4.1-flash,attachment,1,stop,exact,,Flash,1,0,503,37,0,0,,0,0,1545
+release,claude-sonnet-4-6,full,1,stop,exact,True,Sonnet,1,0,2794,2,60,5,,0,0,3690
+release,claude-sonnet-4-6,folded,0,error,other,True,Sonnet,1,1,1631,2,60,5,,0,0,1466
+release,claude-sonnet-4-6,changed,0,stop,other,True,Sonnet,1,0,2935,46,2554,135,,0,0,3535
+release,claude-sonnet-4-6,handoff,1,stop,exact,True,Sol,1,0,263,27,0,0,,0,0,16488
+release,claude-sonnet-4-6,memory,1,stop,exact,True,Sonnet,1,0,537,7,127,103,,0,0,3161
+release,claude-sonnet-4-6,collected,1,stop,exact,True,Sonnet > Sol,2,0,1126,13,239,155,,0,0,19136
+release,claude-sonnet-4-6,paused,1,stop,exact,True,Sonnet,1,0,464,2,126,31,,0,0,2653
+release,claude-sonnet-4-6,removed,1,stop,exact,True,Sonnet,1,0,530,6,125,98,,0,0,3194
+release,claude-sonnet-4-6,restored,1,stop,exact,True,Sonnet,1,0,497,3,126,64,,0,0,2972
+release,claude-sonnet-4-6,switch,0,error,other,,Sonnet > Sonnet,2,2,922,6,256,52,,0,0,5152
+release,claude-sonnet-4-6,compact,0,error,other,,Sonnet > Sonnet > Sonnet,3,2,2433,9,762,177,,0,0,7650
+release,claude-sonnet-4-6,direct,1,stop,exact,,Flash,1,0,774,29,0,0,,0,0,1876
+release,claude-sonnet-4-6,economy,1,stop,exact,True,Sonnet > Flash > Flash,3,0,1558,218,164,7,read,0,0,9418
+release,claude-sonnet-4-6,delegate,1,stop,exact,,Sonnet > Astra > Astra,3,0,9862,186,4631,14,read,0,0,28095
+release,claude-sonnet-4-6,verify,1,stop,exact,,Sonnet > Sonnet > Sonnet > Sonnet > Sonnet,5,1,4339,194,1770,223,read > edit > bash,0,1,25403
+release,claude-sonnet-4-6,read,0,error,other,,Sonnet > Sonnet > Sonnet,3,2,1523,18,480,106,read,0,0,11685
+release,claude-sonnet-4-6,directory,0,error,other,,Sonnet > Sonnet > Sonnet > Sonnet,4,2,2183,25,763,152,read > read,0,0,17762
+release,claude-sonnet-4-6,write,1,stop,exact,,Sonnet > Sonnet > Sonnet,3,0,2447,35,840,105,read > write,0,0,13427
+release,claude-sonnet-4-6,edit,1,stop,exact,,Sonnet > Sonnet > Sonnet > Sonnet > Sonnet > Sonnet,6,2,5012,78,1782,217,read > edit > bash,0,0,25972
+release,claude-sonnet-4-6,bash,1,stop,exact,,Sonnet > Sonnet,2,0,1580,19,524,63,bash,0,0,8551
+release,claude-sonnet-4-6,interrupted,1,stop,exact,True,Sonnet > Sonnet > Sol > Sol,4,1,2673,97,474,90,write > read,0,0,52794
+release,claude-sonnet-4-6,deny,0,error,,,Sonnet > Sonnet,2,2,1552,6,478,90,,0,0,8540
+release,claude-sonnet-4-6,attachment,1,stop,exact,,Sonnet,1,0,530,4,125,98,,0,0,4296
+release,gpt-5.6-sol,full,1,stop,exact,True,Sol,1,0,2425,5,0,0,,0,0,3919
+release,gpt-5.6-sol,folded,1,stop,exact,True,Sol,1,0,1319,5,0,0,,0,0,3523
+release,gpt-5.6-sol,changed,1,stop,exact,True,Sol,1,0,2564,23,2408,0,,0,0,33840
+release,gpt-5.6-sol,handoff,1,stop,exact,True,Astra,1,0,4640,9,4326,0,,0,0,29991
+release,gpt-5.6-sol,memory,1,stop,exact,True,Sol,1,0,250,9,0,0,,0,0,12898
+release,gpt-5.6-sol,collected,1,stop,exact,True,Sol > Astra,2,0,5102,14,4362,0,,0,0,29589
+release,gpt-5.6-sol,paused,1,stop,exact,True,Sol,1,0,189,5,0,0,,0,0,10419
+release,gpt-5.6-sol,removed,1,stop,exact,True,Sol,1,0,240,41,0,0,,0,0,23579
+release,gpt-5.6-sol,restored,1,stop,exact,True,Sol,1,0,212,6,0,0,,0,0,18022
+release,gpt-5.6-sol,switch,1,stop,exact,,Sol > Sol > Astra,3,0,5110,97,4390,0,read,0,0,62354
+release,gpt-5.6-sol,compact,1,stop,exact,,Sol > Sol > Astra,3,0,5544,33,0,0,,0,0,17233
+release,gpt-5.6-sol,direct,1,stop,exact,,Flash,1,0,749,2,0,0,,0,0,2302
+release,gpt-5.6-sol,economy,1,stop,exact,True,Sol > Flash > Flash,3,0,1934,1372,0,0,read,0,0,12194
+release,gpt-5.6-sol,delegate,1,stop,exact,,Sol > Astra > Astra,3,0,9523,95,4409,0,read,0,0,7815
+release,gpt-5.6-sol,verify,1,stop,exact,,Sol > Astra > Astra > Astra > Astra,5,0,20873,1915,14218,0,read > edit > bash,0,1,96679
+release,gpt-5.6-sol,read,1,stop,exact,,Sol > Sol,2,0,465,68,0,0,read,0,0,8886
+release,gpt-5.6-sol,directory,1,stop,exact,,Sol > Sol > Sol,3,0,874,102,0,0,read > read,0,0,43383
+release,gpt-5.6-sol,write,1,stop,exact,,Sol > Sol > Sol,3,0,1464,121,0,0,read > write,0,0,53681
+release,gpt-5.6-sol,edit,1,stop,exact,,Sol > Sol > Sol > Sol,4,0,2059,144,0,0,read > edit > bash,0,0,77595
+release,gpt-5.6-sol,bash,1,stop,exact,,Sol > Sol,2,0,843,35,0,0,bash,0,0,8624
+release,gpt-5.6-sol,interrupted,1,stop,exact,True,Sol > Astra > Astra,3,0,10244,90,4633,0,write > read,0,0,61319
+release,gpt-5.6-sol,deny,1,stop,exact,,Sol > Sol > Astra,3,0,5850,124,4722,0,read,1,0,26568
+release,gpt-5.6-sol,attachment,1,stop,exact,,Sol,1,0,241,7,0,0,,0,0,3854
+release,gpt-6.3-astra,full,1,stop,exact,True,Astra,1,0,6794,23,0,0,,0,0,37600
+release,gpt-6.3-astra,folded,0,toolUse,other,True,Astra,1,0,5688,20,0,0,,0,0,8895
+release,gpt-6.3-astra,changed,1,stop,exact,True,Astra,1,0,6943,34,0,0,,0,0,9138
+release,gpt-6.3-astra,handoff,1,stop,exact,True,Flash,1,0,514,95,0,0,,0,0,1643
+release,gpt-6.3-astra,memory,1,stop,exact,True,Astra,1,0,4624,9,4386,0,,0,0,18332
+release,gpt-6.3-astra,collected,1,stop,exact,True,Astra > Flash,2,0,5366,96,4532,0,,0,0,19599
+release,gpt-6.3-astra,paused,1,stop,exact,True,Astra,1,0,4566,5,0,0,,0,0,3125
+release,gpt-6.3-astra,removed,1,stop,exact,True,Astra,1,0,4618,33,4301,0,,0,0,35869
+release,gpt-6.3-astra,restored,1,stop,exact,True,Astra,1,0,4590,73,4299,0,,0,0,17832
+release,gpt-6.3-astra,switch,1,stop,exact,,Astra > Astra > Flash,3,0,9754,88,4344,0,read,0,0,44264
+release,gpt-6.3-astra,compact,1,stop,exact,,Astra > Astra > Flash,3,0,10140,29,9001,0,,0,0,47708
+release,gpt-6.3-astra,direct,1,stop,exact,,Flash,1,0,748,2,0,0,,0,0,3005
+release,gpt-6.3-astra,economy,1,stop,exact,True,Astra > Flash > Flash,3,0,16457,438,512,0,read,0,0,7751
+release,gpt-6.3-astra,delegate,1,stop,exact,,Astra > Flash > Flash,3,0,1369,301,0,0,read,0,0,7854
+release,gpt-6.3-astra,verify,1,stop,exact,,Astra > Flash > Flash > Flash > Flash,5,0,20228,510,0,0,read > edit > bash,0,1,16193
+release,gpt-6.3-astra,read,1,stop,exact,,Astra > Astra,2,0,9202,53,4334,0,read,0,0,4767
+release,gpt-6.3-astra,directory,1,stop,exact,,Astra > Astra > Astra,3,0,13918,72,8670,0,read > read,0,0,73672
+release,gpt-6.3-astra,write,1,stop,exact,,Astra > Astra > Astra,3,0,14630,208,9222,0,read > write,0,0,44135
+release,gpt-6.3-astra,edit,1,stop,exact,,Astra > Astra > Astra > Astra,4,0,19438,124,13838,0,read > edit > bash,0,0,48466
+release,gpt-6.3-astra,bash,1,stop,exact,,Astra > Astra,2,0,9595,71,4557,0,bash,0,0,26188
+release,gpt-6.3-astra,interrupted,1,stop,exact,True,Astra > Flash > Flash,3,0,6808,198,896,0,write > read,0,0,16410
+release,gpt-6.3-astra,deny,1,stop,exact,,Astra > Astra > Flash,3,0,10712,727,4509,0,read,1,0,31104
+release,gpt-6.3-astra,attachment,1,stop,exact,,Astra,1,0,4616,7,4366,0,,0,0,61100
+followup,claude-sonnet-4-6,full,0,error,other,True,Sonnet,1,1,2794,2,60,5,,0,0,2823
+followup,claude-sonnet-4-6,folded,1,stop,exact,True,Sonnet,1,0,1631,2,60,5,,0,0,4031
+followup,claude-sonnet-4-6,changed,0,stop,other,True,Sonnet,1,0,2934,47,2553,135,,0,0,4812
+followup,claude-sonnet-4-6,switch,1,stop,exact,,Sonnet > Sonnet > Sonnet > Sol,4,1,1710,49,424,64,read,0,0,38125
+followup,claude-sonnet-4-6,compact,0,error,other,,Sonnet > Sonnet,2,2,1526,6,476,66,,0,0,7524
+followup,claude-sonnet-4-6,read,0,error,other,,Sonnet > Sonnet,2,2,968,6,254,100,,0,0,7928
+followup,claude-sonnet-4-6,directory,0,error,other,,Sonnet > Sonnet > Sonnet > Sonnet,4,2,2179,25,759,152,read > read,0,0,17420
+followup,claude-sonnet-4-6,deny,1,stop,exact,,Sonnet > Sonnet > Sol,3,0,2182,58,529,70,read,1,0,13361
+followup,gpt-6.3-astra,full,0,toolUse,other,True,Astra,1,0,6794,20,4352,0,,0,0,8699
+followup,gpt-6.3-astra,folded,0,toolUse,other,True,Astra,1,0,5688,20,4352,0,,0,0,32407

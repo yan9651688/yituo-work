@@ -1,0 +1,527 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "易拓·Work 1.2.1",
+    "subtitle": "从一句话到本地执行",
+    "locale": "zh-CN",
+    "output": "design/work-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/yan9651688/yituo-work.git",
+      "revision": "adde041419e42ed54b69b441807cbc82e72fea12"
+    },
+    "views": [
+      {
+        "id": "flow",
+        "label": "请求去向",
+        "focus": [
+          "desktop",
+          "host",
+          "engine",
+          "selection",
+          "protocol",
+          "remote"
+        ],
+        "note": "工作台把任务交给独立进程。模型请求会携带所需上下文，发往所选连接。"
+      },
+      {
+        "id": "local",
+        "label": "工具权限",
+        "focus": [
+          "engine",
+          "access",
+          "tools"
+        ],
+        "note": "按任务限制工具。审批等待期间收到的限制也在执行前核对。"
+      },
+      {
+        "id": "carry",
+        "label": "换模型",
+        "focus": [
+          "history",
+          "context",
+          "memory",
+          "engine",
+          "selection",
+          "protocol"
+        ],
+        "note": "会话保留本地记录。新模型按协议接收整理过的上下文和适用记忆。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "desktop",
+      "type": "frontend",
+      "label": "桌面工作台",
+      "sublabel": "React · 输入与确认",
+      "pos": [
+        45,
+        224
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "src/renderer/stores/workbench.ts",
+          "line": 829,
+          "end_line": 849,
+          "label": "提交一轮任务"
+        },
+        {
+          "path": "src/renderer/stores/workbench.ts",
+          "line": 1008,
+          "end_line": 1018,
+          "label": "回应工具审批"
+        },
+        {
+          "path": "src/preload/index.ts",
+          "line": 30,
+          "end_line": 43,
+          "label": "预加载桥接"
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "type": "backend",
+      "label": "主进程",
+      "sublabel": "Electron · 连接与会话",
+      "pos": [
+        293,
+        224
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "src/main/index.ts",
+          "line": 787,
+          "end_line": 827,
+          "label": "接收请求并绑定连接"
+        },
+        {
+          "path": "src/main/worker-host.ts",
+          "line": 41,
+          "end_line": 53,
+          "label": "启动独立工作进程"
+        },
+        {
+          "path": "src/main/worker-host.ts",
+          "line": 140,
+          "end_line": 151,
+          "label": "发送进程消息"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "任务引擎",
+      "sublabel": "独立工作进程",
+      "pos": [
+        541,
+        224
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "src/main/agent-worker.ts",
+          "line": 209,
+          "end_line": 246,
+          "label": "按会话创建引擎"
+        },
+        {
+          "path": "src/main/agent-worker.ts",
+          "line": 343,
+          "end_line": 366,
+          "label": "发送或继续任务"
+        },
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 1175,
+          "end_line": 1217,
+          "label": "记录工具结果与接手"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "type": "security",
+      "label": "执行前检查",
+      "sublabel": "任务范围与审批",
+      "pos": [
+        789,
+        224
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/context.ts",
+          "line": 17,
+          "end_line": 33,
+          "label": "按用户要求收紧范围"
+        },
+        {
+          "path": "packages/core/src/tools.ts",
+          "line": 1010,
+          "end_line": 1055,
+          "label": "判断是否需要确认"
+        },
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 1318,
+          "end_line": 1350,
+          "label": "审批后再次核对权限"
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "四个原子工具",
+      "sublabel": "read · write · edit · bash",
+      "pos": [
+        1037,
+        224
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/tools.ts",
+          "line": 597,
+          "end_line": 619,
+          "label": "读取文件与目录"
+        },
+        {
+          "path": "packages/core/src/tools.ts",
+          "line": 1000,
+          "end_line": 1007,
+          "label": "工具注册表"
+        },
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 1345,
+          "end_line": 1358,
+          "label": "在工作目录执行"
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "type": "database",
+      "label": "长期记忆",
+      "sublabel": "全局偏好与项目约定",
+      "pos": [
+        293,
+        40
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/memory.ts",
+          "line": 258,
+          "end_line": 273,
+          "label": "按项目过滤记忆"
+        },
+        {
+          "path": "packages/core/src/memory.ts",
+          "line": 348,
+          "end_line": 379,
+          "label": "按相关性取用与暂停"
+        },
+        {
+          "path": "packages/core/src/memory.ts",
+          "line": 384,
+          "end_line": 402,
+          "label": "保存前核对原文件"
+        }
+      ]
+    },
+    {
+      "id": "context",
+      "type": "backend",
+      "label": "会话接续",
+      "sublabel": "工作记忆与历史压缩",
+      "pos": [
+        541,
+        40
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 607,
+          "end_line": 626,
+          "label": "记录任务和提取记忆"
+        },
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 835,
+          "end_line": 856,
+          "label": "组装当前请求"
+        },
+        {
+          "path": "packages/core/src/compaction.ts",
+          "line": 297,
+          "end_line": 340,
+          "label": "生成会话摘要"
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "type": "database",
+      "label": "本地会话",
+      "sublabel": "JSONL · 消息与用量",
+      "pos": [
+        789,
+        40
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/session.ts",
+          "line": 176,
+          "end_line": 200,
+          "label": "创建与重开会话"
+        },
+        {
+          "path": "packages/core/src/session.ts",
+          "line": 247,
+          "end_line": 265,
+          "label": "追加会话条目"
+        },
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 987,
+          "end_line": 1001,
+          "label": "记录逐次用量"
+        }
+      ]
+    },
+    {
+      "id": "selection",
+      "type": "backend",
+      "label": "模型调度",
+      "sublabel": "指定连接或按需分工",
+      "pos": [
+        541,
+        408
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/connections.ts",
+          "line": 11,
+          "end_line": 20,
+          "label": "按型号匹配连接"
+        },
+        {
+          "path": "packages/core/src/router.ts",
+          "line": 238,
+          "end_line": 282,
+          "label": "能力与费用约束"
+        },
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 646,
+          "end_line": 705,
+          "label": "主模型直做或委派"
+        }
+      ]
+    },
+    {
+      "id": "protocol",
+      "type": "backend",
+      "label": "协议适配",
+      "sublabel": "转换历史与工具回执",
+      "pos": [
+        789,
+        408
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/agent.ts",
+          "line": 910,
+          "end_line": 926,
+          "label": "发起执行请求"
+        },
+        {
+          "path": "packages/core/src/providers.ts",
+          "line": 249,
+          "end_line": 266,
+          "label": "转换上下文与工具定义"
+        },
+        {
+          "path": "packages/core/src/transform.ts",
+          "line": 210,
+          "end_line": 236,
+          "label": "按目标模型转换历史"
+        }
+      ]
+    },
+    {
+      "id": "remote",
+      "type": "external",
+      "label": "模型服务",
+      "sublabel": "所选网关或自有端点",
+      "pos": [
+        1037,
+        408
+      ],
+      "size": [
+        156,
+        74
+      ],
+      "sources": [
+        {
+          "path": "packages/core/src/providers.ts",
+          "line": 788,
+          "end_line": 800,
+          "label": "按协议分流"
+        },
+        {
+          "path": "packages/core/src/providers.ts",
+          "line": 606,
+          "end_line": 632,
+          "label": "Messages 请求设置"
+        },
+        {
+          "path": "packages/core/src/providers.ts",
+          "line": 694,
+          "end_line": 715,
+          "label": "兼容对话端点"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "desktop-to-host",
+      "from": "desktop",
+      "to": "host",
+      "label": "IPC",
+      "variant": "emphasis"
+    },
+    {
+      "id": "host-to-engine",
+      "from": "host",
+      "to": "engine",
+      "label": "派发任务",
+      "variant": "emphasis"
+    },
+    {
+      "id": "engine-to-access",
+      "from": "engine",
+      "to": "access",
+      "label": "工具调用",
+      "variant": "security"
+    },
+    {
+      "id": "access-to-tools",
+      "from": "access",
+      "to": "tools",
+      "label": "允许后",
+      "variant": "security"
+    },
+    {
+      "id": "engine-to-context",
+      "from": "engine",
+      "to": "context",
+      "label": "整理上下文",
+      "variant": "default"
+    },
+    {
+      "id": "context-to-memory",
+      "from": "context",
+      "to": "memory",
+      "label": "按需读写",
+      "variant": "default"
+    },
+    {
+      "id": "context-to-history",
+      "from": "context",
+      "to": "history",
+      "label": "读写记录",
+      "variant": "default"
+    },
+    {
+      "id": "engine-to-selection",
+      "from": "engine",
+      "to": "selection",
+      "label": "选择模型",
+      "variant": "emphasis"
+    },
+    {
+      "id": "selection-to-protocol",
+      "from": "selection",
+      "to": "protocol",
+      "label": "选定连接",
+      "variant": "emphasis"
+    },
+    {
+      "id": "protocol-to-remote",
+      "from": "protocol",
+      "to": "remote",
+      "label": "模型请求",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "什么可以省",
+      "items": [
+        "简单任务直接执行",
+        "明确禁用工具时省去工具定义"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "换模型后留下什么",
+      "items": [
+        "会话保留本地原文",
+        "按目标模型整理历史与工具回执"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "谁能动文件",
+      "items": [
+        "模型提出操作，客户端执行",
+        "默认写入和运行命令前先确认"
+      ]
+    }
+  ]
+}

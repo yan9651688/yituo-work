@@ -1,0 +1,814 @@
+{
+  "counter": "external",
+  "logBytes": 20289,
+  "cases": {
+    "greeting": {
+      "before": {
+        "tokens": {
+          "min": 732,
+          "median": 732,
+          "max": 732
+        },
+        "bytes": {
+          "min": 2863,
+          "median": 2863,
+          "max": 2863
+        },
+        "calls": 1,
+        "runs": [
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              732
+            ],
+            "replyTokens": 6,
+            "tokens": 732,
+            "bytes": 2863
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              732
+            ],
+            "replyTokens": 6,
+            "tokens": 732,
+            "bytes": 2863
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              732
+            ],
+            "replyTokens": 6,
+            "tokens": 732,
+            "bytes": 2863
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              732
+            ],
+            "replyTokens": 6,
+            "tokens": 732,
+            "bytes": 2863
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              732
+            ],
+            "replyTokens": 6,
+            "tokens": 732,
+            "bytes": 2863
+          }
+        ]
+      },
+      "after": {
+        "tokens": {
+          "min": 531,
+          "median": 531,
+          "max": 531
+        },
+        "bytes": {
+          "min": 2083,
+          "median": 2083,
+          "max": 2083
+        },
+        "calls": 1,
+        "runs": [
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              531
+            ],
+            "replyTokens": 6,
+            "tokens": 531,
+            "bytes": 2083
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              531
+            ],
+            "replyTokens": 6,
+            "tokens": 531,
+            "bytes": 2083
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              531
+            ],
+            "replyTokens": 6,
+            "tokens": 531,
+            "bytes": 2083
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              531
+            ],
+            "replyTokens": 6,
+            "tokens": 531,
+            "bytes": 2083
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1-flash"
+            ],
+            "byCall": [
+              531
+            ],
+            "replyTokens": 6,
+            "tokens": 531,
+            "bytes": 2083
+          }
+        ]
+      }
+    },
+    "newTask": {
+      "before": {
+        "tokens": {
+          "min": 5719,
+          "median": 5720,
+          "max": 5720
+        },
+        "bytes": {
+          "min": 21319,
+          "median": 21322,
+          "max": 21322
+        },
+        "calls": 6,
+        "runs": [
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              249,
+              849,
+              952,
+              1077,
+              1219,
+              1374
+            ],
+            "replyTokens": 256,
+            "tokens": 5720,
+            "bytes": 21322
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              249,
+              849,
+              952,
+              1077,
+              1219,
+              1374
+            ],
+            "replyTokens": 256,
+            "tokens": 5720,
+            "bytes": 21322
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              249,
+              849,
+              952,
+              1077,
+              1219,
+              1374
+            ],
+            "replyTokens": 256,
+            "tokens": 5720,
+            "bytes": 21319
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              249,
+              849,
+              952,
+              1077,
+              1219,
+              1373
+            ],
+            "replyTokens": 256,
+            "tokens": 5719,
+            "bytes": 21319
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              249,
+              849,
+              952,
+              1077,
+              1219,
+              1374
+            ],
+            "replyTokens": 256,
+            "tokens": 5720,
+            "bytes": 21322
+          }
+        ]
+      },
+      "after": {
+        "tokens": {
+          "min": 4394,
+          "median": 4394,
+          "max": 4394
+        },
+        "bytes": {
+          "min": 16302,
+          "median": 16304,
+          "max": 16304
+        },
+        "calls": 6,
+        "runs": [
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              241,
+              592,
+              695,
+              809,
+              946,
+              1111
+            ],
+            "replyTokens": 256,
+            "tokens": 4394,
+            "bytes": 16304
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              241,
+              592,
+              695,
+              809,
+              946,
+              1111
+            ],
+            "replyTokens": 256,
+            "tokens": 4394,
+            "bytes": 16302
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              241,
+              592,
+              695,
+              809,
+              946,
+              1111
+            ],
+            "replyTokens": 256,
+            "tokens": 4394,
+            "bytes": 16304
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              241,
+              592,
+              695,
+              809,
+              946,
+              1111
+            ],
+            "replyTokens": 256,
+            "tokens": 4394,
+            "bytes": 16304
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              241,
+              592,
+              695,
+              809,
+              946,
+              1111
+            ],
+            "replyTokens": 256,
+            "tokens": 4394,
+            "bytes": 16304
+          }
+        ]
+      }
+    },
+    "longLog": {
+      "before": {
+        "tokens": {
+          "min": 40440,
+          "median": 40441,
+          "max": 40441
+        },
+        "bytes": {
+          "min": 127702,
+          "median": 127705,
+          "max": 127705
+        },
+        "calls": 6,
+        "runs": [
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              275,
+              7788,
+              7891,
+              8016,
+              8158,
+              8312
+            ],
+            "replyTokens": 256,
+            "tokens": 40440,
+            "bytes": 127702
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              275,
+              7788,
+              7891,
+              8016,
+              8158,
+              8313
+            ],
+            "replyTokens": 256,
+            "tokens": 40441,
+            "bytes": 127705
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              275,
+              7788,
+              7891,
+              8016,
+              8158,
+              8313
+            ],
+            "replyTokens": 256,
+            "tokens": 40441,
+            "bytes": 127705
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              275,
+              7788,
+              7891,
+              8016,
+              8158,
+              8313
+            ],
+            "replyTokens": 256,
+            "tokens": 40441,
+            "bytes": 127705
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              275,
+              7788,
+              7891,
+              8016,
+              8158,
+              8313
+            ],
+            "replyTokens": 256,
+            "tokens": 40441,
+            "bytes": 127705
+          }
+        ]
+      },
+      "after": {
+        "tokens": {
+          "min": 5958,
+          "median": 5959,
+          "max": 5959
+        },
+        "bytes": {
+          "min": 21809,
+          "median": 21812,
+          "max": 21812
+        },
+        "calls": 6,
+        "runs": [
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              331,
+              887,
+              990,
+              1104,
+              1241,
+              1406
+            ],
+            "replyTokens": 256,
+            "tokens": 5959,
+            "bytes": 21812
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              331,
+              887,
+              990,
+              1104,
+              1241,
+              1406
+            ],
+            "replyTokens": 256,
+            "tokens": 5959,
+            "bytes": 21812
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              331,
+              887,
+              990,
+              1104,
+              1241,
+              1405
+            ],
+            "replyTokens": 256,
+            "tokens": 5958,
+            "bytes": 21809
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              331,
+              887,
+              990,
+              1104,
+              1241,
+              1406
+            ],
+            "replyTokens": 256,
+            "tokens": 5959,
+            "bytes": 21812
+          },
+          {
+            "calls": 6,
+            "models": [
+              "claude-opus-4",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1",
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              331,
+              887,
+              990,
+              1104,
+              1241,
+              1406
+            ],
+            "replyTokens": 256,
+            "tokens": 5959,
+            "bytes": 21812
+          }
+        ]
+      }
+    },
+    "previousWrite": {
+      "before": {
+        "tokens": {
+          "min": 8080,
+          "median": 8080,
+          "max": 8080
+        },
+        "bytes": {
+          "min": 24569,
+          "median": 24569,
+          "max": 24569
+        },
+        "calls": 1,
+        "runs": [
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              8080
+            ],
+            "replyTokens": 6,
+            "tokens": 8080,
+            "bytes": 24569
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              8080
+            ],
+            "replyTokens": 6,
+            "tokens": 8080,
+            "bytes": 24569
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              8080
+            ],
+            "replyTokens": 6,
+            "tokens": 8080,
+            "bytes": 24569
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              8080
+            ],
+            "replyTokens": 6,
+            "tokens": 8080,
+            "bytes": 24569
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              8080
+            ],
+            "replyTokens": 6,
+            "tokens": 8080,
+            "bytes": 24569
+          }
+        ]
+      },
+      "after": {
+        "tokens": {
+          "min": 656,
+          "median": 656,
+          "max": 656
+        },
+        "bytes": {
+          "min": 2594,
+          "median": 2594,
+          "max": 2594
+        },
+        "calls": 1,
+        "runs": [
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              656
+            ],
+            "replyTokens": 6,
+            "tokens": 656,
+            "bytes": 2594
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              656
+            ],
+            "replyTokens": 6,
+            "tokens": 656,
+            "bytes": 2594
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              656
+            ],
+            "replyTokens": 6,
+            "tokens": 656,
+            "bytes": 2594
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              656
+            ],
+            "replyTokens": 6,
+            "tokens": 656,
+            "bytes": 2594
+          },
+          {
+            "calls": 1,
+            "models": [
+              "deepseek-v4.1"
+            ],
+            "byCall": [
+              656
+            ],
+            "replyTokens": 6,
+            "tokens": 656,
+            "bytes": 2594
+          }
+        ]
+      }
+    }
+  }
+}

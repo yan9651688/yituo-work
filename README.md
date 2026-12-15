@@ -1,17 +1,30 @@
 <div align="center">
   <img src="./build/icon.png" width="76" height="76" alt="易拓·Work" />
   <h1>易拓·Work</h1>
-  <p>在同一条会话里换模型、改文件、验证结果。</p>
-  <p><a href="./README_EN.md">English</a> · <a href="#模型调度">模型调度</a> · <a href="#本地记忆">本地记忆</a> · <a href="#源码运行">源码运行</a></p>
+  <p>换个模型，接着做。</p>
+  <p><a href="https://github.com/yan9651688/yituo-work/releases/latest">下载桌面版</a> · <a href="./docs/architecture.md">系统架构</a> · <a href="./docs/live-validation.md">实测记录</a> · <a href="./README_EN.md">English</a></p>
 </div>
 
-![易拓·Work 空白会话](./docs/assets/work-start.png)
+DeepSeek 从表格里读到 42 件库存。切到 Claude，告诉它新到 8 件。它沿用上轮结果，从项目记忆里取出仓库代号，回了 **50/QH98**。这一轮没再打开表格。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-handoff-dark.png" />
+  <img src="./docs/assets/work-handoff.png" alt="打包版实测，DeepSeek 查询库存，Claude 接着算出 50 件并带出仓库代号 QH98" />
+</picture>
+
+这是 1.2.1 打包版在合成数据上的一次真实接续。Work 把原始记录留在本机，按任务需要把上下文发给所选模型。你可以在同一会话里继续，也可以看过交接草稿再开始新会话。
+
+## 下载与安装
+
+[Mac 版 · Apple 芯片](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-mac-arm64.dmg) · [Windows 版 · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-win-x64.exe) · [ZIP 和校验值](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.1)
+
+Mac 版仅支持 Apple 芯片和 macOS 12 或更高版本，使用临时签名，未经 Apple 公证。Windows 安装包未签名，已解包核对，尚未在 Windows 真机安装。请先看[安装说明并核对 SHA-256](./docs/installation.md)。使用云模型需要登录易拓或接入自己的服务，调用可能计费。
 
 ## 开始任务
 
 打开工作区，输入任务。也可以先点「审查改动」「排查报错」或「补写测试」填入草稿，再按需修改、发送。命令和技能可用 `/` 选取，正文只在本轮调用时加入上下文。
 
-内核只向模型提供四种原子工具。新用户默认在写入和执行命令前确认，已有偏好保留。
+内核只向模型提供四种原子工具。新用户默认在写入、编辑和执行命令前确认，已有偏好保留。
 
 | 工具 | 用途 |
 | --- | --- |
@@ -20,11 +33,11 @@
 | `edit` | 替换明确匹配的片段。遇到多处匹配或无匹配时停止写入。 |
 | `bash` | 运行本地命令，记录退出码。长输出保留末尾和日志路径，支持中止。 |
 
-如果只想查看文件，在任务开头写「只读：」。输入框显示「只读」时，本轮只开放 `read`，换模型或中断后继续也沿用该范围。新任务重新判断。
+只查看文件时，在任务开头写「只读：」。要沿用已有内容，可另起一句写「不要使用工具」。请使用这些明确句式，其他说法可能无法识别。前者只开放 `read`，后者省去工具定义，执行端也会拒绝工具调用。换模型或中断后继续沿用该范围。新任务重新判断。
 
 分段读取以当前源文件为准，不保留整份快照。新生成的分页记录会校验文件版本，检测到变化后须从第 1 行重读。旧记录缺少版本标记，或文件元数据没有变化时，可能无法识别改动。
 
-终端命令使用本机账号权限。确认前查看命令及目标文件。工作区外的读写单独确认，选择「全自动」会跳过确认。
+文件工具访问工作区外的路径会单独请求确认。「全自动」会跳过确认。终端命令以本机账号权限运行，没有命令沙箱。批准前请查看命令及目标路径。
 
 ## 模型调度
 
@@ -36,15 +49,34 @@
 | 智能调度 | 短问题直接回答。常规任务直接执行。复杂任务可先规划，只有部分难判断的长请求会先做一次轻量分类。 |
 | 主导协作 | 有合适的执行模型时，主模型可自行处理或委派给执行模型、快速模型。短问题和图片按相应能力直接处理。 |
 
-系统会比较主模型直做和先规划再执行的预估费用。没有合适的低价执行模型时，主模型可直接完成。视觉任务优先满足读图能力。
+同名模型有多条连接时，可以分别选定主模型和辅助模型使用的连接。手动模式沿用会话选择。自动执行同一型号时优先遵守主模型选择，精估和自动模式下的手动压缩另看辅助连接。移除已选连接后，界面会提示重选。
 
-直接处理通常请求更少。规划、核查、压缩会单独消耗 Token。比较同一任务的[请求开销](./docs/request-budget.md)和[线上实测](./docs/live-validation.md)。
+Work 比较直接执行与先规划再执行的预估费用。没有合适的低价执行模型时，主模型可以自己做。读图任务优先考虑视觉能力。
+
+### 省在哪里
+
+| 同一任务 | 原始输入 | 精简后 | 测量方式 |
+| --- | ---: | ---: | --- |
+| 同一张表的两份回执，第二份改用短引用 | 3,400 | 2,128 | Sonnet 4.6 三组配对实测，答案一致 |
+| 改代码并跑测试 | 5,720 | 4,394 | 1.1.0 与 1.2.1 本地模拟，五轮中位数 |
+| 同一任务加上 400 行旧日志 | 40,441 | 5,959 | 同上 |
+
+表中只算输入 Token。第一行在协议层预置两份回执，关闭显式提示缓存，比较网关报告的输入。Sonnet 减少 37.4%，同题的 Astra 减少 16.2%。后两行使用固定回复，按完整请求估算。
+
+委派和压缩也会增加请求。一次短测试交给主模型分工，反而多用 306 个估算输入 Token。实际费用还取决于模型价格、缓存和输出。[查看对照方法](./docs/request-budget.md) · [查看真实请求结果](./docs/live-validation.md)
+
+### 如何验收
 
 主模型给出计划、读写范围、验收方法和轮次上限。只读任务只提供 `read`。受委派模型达到上限、连续两轮工具全部失败、请求失败或缺少所需证据时，主模型可接手。审批始终由客户端执行。预算允许时预留两轮给主模型核查和回答。测试验收依据可识别的测试命令及退出码，仍需检查测试覆盖了哪些行为。
 
 点开任意一轮回答下方的用量，查看输入、输出、缓存命中，以及规划和执行各次请求的服务商报告值。缓存命中包含在输入中。发送前的成本是估算值。实时价格不可用时标为「参考」。点选模型精估会单独调用按钮所示的辅助模型。没有真实用量时标为未报告。
 
-![本地模拟网关演示只读委派和逐次用量](./docs/assets/work-delegation.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-delegation-dark.png" />
+  <img src="./docs/assets/work-delegation.png" alt="本地模拟网关演示只读委派和逐次用量" />
+</picture>
+
+图中用量来自本地模拟网关，用于演示如何查看分项。
 
 ## 继续会话
 
@@ -70,18 +102,32 @@
 - **自动记住**直接保存符合条件的新内容。**暂停使用**停止自动采集和长期记忆注入，原记录可管理。
 - 支持新增、查询、编辑、确认、查看来源和删除。删除后 30 秒内可撤销，退出或重启工作进程会结束撤销期。
 
-![打包版换模型并重开项目记忆，使用合成库存数据](./docs/assets/work-memory.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-memory-dark.png" />
+  <img src="./docs/assets/work-memory.png" alt="同一工作台分开显示全局偏好和本项目仓库代号" />
+</picture>
 
 长期记忆、会话和附件保存在本机应用数据目录中。使用模型时，相关记忆会随请求发给所选服务商。暂停或删除不会改写历史消息，也不能收回已经发出的内容。请勿在会话或记忆里保存密钥。
 
 长期记忆文件损坏时，应用保留原文件并停止使用它。仍可独立编辑当前任务的目标。
+
+## 系统架构
+
+桌面进程负责项目和连接。独立工作进程保存会话、组织请求并执行工具。模型只能提出操作，客户端根据当前权限决定是否执行。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-dark.png" />
+  <img src="./docs/assets/architecture-light.png" alt="工作台经主进程连接任务引擎。引擎管理会话、检查工具权限，并通过所选连接请求模型服务。" />
+</picture>
+
+[跟着一次任务读源码](./docs/architecture.md) · [下载交互架构图](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/Work-1.2.1-architecture.zip)
 
 ## 源码运行
 
 使用 [Bun](https://bun.sh/) 安装依赖。桌面测试还需要 Node.js 和可用的图形界面。
 
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
@@ -96,8 +142,9 @@ bun run dev
 | `bun run exp:e9` | 需显式开启的付费测试。仅用专用密钥和合成文件，见[运行条件](./docs/live-validation.md#复跑) |
 | `bun run dist:mac` | 构建 macOS Apple Silicon 应用、DMG 与 ZIP |
 | `bun run dist:win` | 构建 Windows x64 安装包 |
+| `bun run release:manifest` | 两个平台均打包后生成版本清单和安装包 SHA-256 |
 
-[TypeScript 内核](./packages/core/src/index.ts) 可独立使用。[本地调度样例](./experiments/e8-routing-overhead.ts)展示了如何创建会话、执行任务和检查回执。桌面端把模型请求、四个工具和会话写入放在独立工作进程。主进程维护项目索引和连接，渲染进程通过预加载接口访问工作台。
+[TypeScript 内核](./packages/core/src/index.ts) 可独立使用。[本地调度样例](./experiments/e8-routing-overhead.ts)展示了如何创建会话、执行任务和检查回执。
 
 ## 开源许可与致谢
 

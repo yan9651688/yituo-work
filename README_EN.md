@@ -1,11 +1,24 @@
 <div align="center">
   <img src="./build/icon.png" width="76" height="76" alt="Yituo·Work" />
   <h1>Yituo·Work</h1>
-  <p>Switch models, edit files and check results in one conversation.</p>
-  <p><a href="./README.md">简体中文</a> · <a href="#routing">Routing</a> · <a href="#memory">Memory</a> · <a href="#development">Development</a></p>
+  <p>Switch models. Keep working in the same conversation.</p>
+  <p><a href="https://github.com/yan9651688/yituo-work/releases/latest">Download</a> · <a href="#architecture">Architecture</a> · <a href="./docs/live-validation.md">Live tests</a> · <a href="./README.md">简体中文</a></p>
 </div>
 
-![An empty conversation](./docs/assets/work-start.png)
+DeepSeek read 42 units from a stock sheet. We switched to Claude and asked it to add eight units and include the warehouse code. Claude used the previous result and project memory to answer **50/QH98** without reopening the file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-handoff-dark.png" />
+  <img src="./docs/assets/work-handoff.png" alt="DeepSeek reads 42 and Claude calculates the new stock level in the same thread" />
+</picture>
+
+This example ran in the packaged app against live models using synthetic inventory data. Work keeps the original conversation locally and sends context to the selected provider. You can continue in the same thread or edit a handoff draft before starting another.
+
+## Install
+
+[Mac · Apple silicon](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-mac-arm64.dmg) · [Windows · x64](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/YituoWork-1.2.1-win-x64.exe) · [ZIP and SHA-256 checksums](https://github.com/yan9651688/yituo-work/releases/tag/v1.2.1)
+
+The Mac build requires Apple silicon and macOS 12 or later. It has an ad hoc signature and lacks Apple notarization. The Windows installer is unsigned. We verified the extracted files but have yet to test installation on Windows. [Read the installation guide and check the SHA-256 digest](./docs/installation.md) before opening either file. Sign in to Yituo or connect your own provider. Model calls may incur charges.
 
 ## Start a task
 
@@ -18,11 +31,11 @@ Open a workspace and type your task. The three shortcuts fill in a draft for rev
 | `edit` | Replace a matching fragment. Missing or ambiguous matches stop the edit. |
 | `bash` | Run a local command. Long output returns a tail and a log path. Commands can be interrupted. |
 
-Start a task with `Read-only:` or `只读：` to restrict it to `read`. The composer shows a read-only badge. The restriction stays in effect when switching models or resuming that task. New tasks have their own scope.
+Start a task with `Read-only:` or `只读：` to restrict it to `read`. To work only from existing context, add the sentence `Do not use tools.` Work omits tool definitions and blocks execution for that task. Use these exact phrases. Other wording may go unrecognized. Restrictions survive model switches and interruptions. A new task gets its own scope.
 
 Paged reads use the current file without making a full snapshot. New page markers detect changes in file identity or metadata and ask the model to restart from line one. Older records or changes that leave those fields intact can go undetected.
 
-New installations ask before file changes and shell commands. Existing approval preferences carry over. Commands run with the local user's permissions. Check the command and file paths before approving. Fully automatic mode skips approval.
+New installations ask before writes, edits and shell commands. Existing approval preferences carry over. File tools ask separately for access outside the workspace. Fully automatic mode skips approvals. Shell commands run with your account privileges and without a command sandbox. Check each command and its target paths before approving.
 
 ## Routing
 
@@ -36,13 +49,32 @@ Sign in with Yituo or bring your own API endpoint and key. Select a mode in the 
 
 Work compares estimated direct cost with planning and execution together. The lead can keep a task when no affordable worker is available. Image tasks prioritize vision support.
 
-Direct execution usually takes fewer calls. Planning, verification and compression can consume extra tokens. See the [local comparison](./docs/request-budget.md) and [live tests](./docs/live-validation.md).
+You can pin the lead and helper to specific connections even when both offer the same model. Automatic execution gives the lead's choice priority for that model. A refined estimate or a user-initiated summary in automatic mode uses the helper setting separately. If you remove a pinned connection, settings prompt you to choose again.
+
+### Where the savings come from
+
+| Task | Original input | Reduced input | Measurement |
+| --- | ---: | ---: | --- |
+| Read the same table twice and send one full copy | 3,400 | 2,128 | Three live Sonnet 4.6 pairs with matching answers |
+| Fix code and run tests | 5,720 | 4,394 | Local simulation on 1.1.0 and 1.2.1, median of five runs |
+| Same task after a 400-line log | 40,441 | 5,959 | Same local simulation |
+
+The first row compares gateway usage with two preloaded read results and explicit prompt caching disabled. Reported input fell by 37.4% for Sonnet and 16.2% for Astra on this task. The other rows use fixed replies and estimate tokens in complete request bodies.
+
+Planning and compression add calls. In a small test task, delegation added 306 estimated input tokens. Actual charges depend on prices, caching and output. [Local comparison](./docs/request-budget.md) · [Live results](./docs/live-validation.md)
+
+### Checking the work
 
 A delegation sets a plan, tool access, a verification requirement and a turn limit. A read-only delegate receives only `read`. The lead can take over when the delegate exhausts its budget, fails a request, has two consecutive rounds of failed tools, or lacks evidence. When possible, Work reserves two turns for the lead to check and reply. The client enforces approvals. Test evidence uses recognized test commands and their exit status. It cannot establish test coverage.
 
 Expand any usage row for input, output, cache hits and a per-request breakdown. Input includes cached tokens. Preflight prices are estimates. A reference label indicates fallback rates. Asking for a refined estimate sends a separate request to the helper named on that button.
 
-![Read-only delegation and usage on the local test gateway](./docs/assets/work-delegation.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-delegation-dark.png" />
+  <img src="./docs/assets/work-delegation.png" alt="Read-only delegation and usage on the local test gateway" />
+</picture>
+
+The usage figures in this screenshot come from a local mock gateway.
 
 ## Resume a conversation
 
@@ -66,18 +98,32 @@ Long-term items belong either to one workspace or to all workspaces. Duplicate c
 - Pausing stops automatic collection and injection of long-term items. Stored items remain manageable.
 - Add, search, edit, approve, inspect the source or remove an item. Undo remains available for 30 seconds within the same worker process.
 
-![Packaged app showing a model switch and restored memory with synthetic inventory data](./docs/assets/work-memory.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/work-memory-dark.png" />
+  <img src="./docs/assets/work-memory.png" alt="Global preferences and warehouse codes scoped to this project" />
+</picture>
 
 Conversations, attachments and memory live in local app data. Relevant context is sent to the selected provider. Deleting or pausing memory leaves conversation history intact and cannot retract prior requests. Keep secrets out of conversations and memory.
 
 If the memory file is unreadable, Work keeps the original file and stops using it. You can still edit the current goal.
+
+## Architecture
+
+The main process manages projects and connections. A dedicated worker records conversations, builds requests and runs tools. Work checks permissions locally before acting on a model's tool call.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-en-dark.png" />
+  <img src="./docs/assets/architecture-en-light.png" alt="From Electron to an isolated engine, with separate paths for local state, approved tools and remote requests" />
+</picture>
+
+[Code walkthrough](./docs/architecture.md) · [Interactive architecture in Chinese](https://github.com/yan9651688/yituo-work/releases/download/v1.2.1/Work-1.2.1-architecture.zip)
 
 ## Development
 
 Install [Bun](https://bun.sh/). Desktop tests also require Node.js and a graphical session.
 
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
@@ -92,8 +138,9 @@ bun run dev
 | `bun run exp:e9` | Opt-in paid tests with synthetic fixtures and dedicated keys. See [requirements](./docs/live-validation.md#复跑). |
 | `bun run dist:mac` | Build the Apple Silicon app, DMG and ZIP |
 | `bun run dist:win` | Build the Windows x64 installer |
+| `bun run release:manifest` | Generate the manifest and installer hashes after both builds |
 
-The [TypeScript core](./packages/core/src/index.ts) also runs independently. This [local example](./experiments/e8-routing-overhead.ts) creates sessions, runs tasks and checks receipts. Electron keeps model requests, tools and session writes in a dedicated worker process. The main process manages project indexes and connections. The renderer accesses the workbench through the preload interface.
+The [TypeScript core](./packages/core/src/index.ts) also runs independently. This [local example](./experiments/e8-routing-overhead.ts) creates sessions, runs tasks and checks receipts.
 
 ## License & acknowledgments
 

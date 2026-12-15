@@ -1,0 +1,1001 @@
+{
+  "counter": "external",
+  "results": {
+    "greeting": {
+      "median": {
+        "calls": 1,
+        "input": 533,
+        "reply": 6,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1-flash",
+            "input": 533,
+            "reply": 6
+          }
+        ]
+      },
+      "min": 533,
+      "max": 533,
+      "runs": [
+        {
+          "calls": 1,
+          "input": 533,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 533,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 533,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 533,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 533,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 533,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 533,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 533,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 533,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 533,
+              "reply": 6
+            }
+          ]
+        }
+      ]
+    },
+    "regular": {
+      "median": {
+        "calls": 1,
+        "input": 541,
+        "reply": 6,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 541,
+            "reply": 6
+          }
+        ]
+      },
+      "min": 541,
+      "max": 541,
+      "runs": [
+        {
+          "calls": 1,
+          "input": 541,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 541,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 541,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 541,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 541,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 541,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 541,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 541,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 541,
+          "reply": 6,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 541,
+              "reply": 6
+            }
+          ]
+        }
+      ]
+    },
+    "unclear": {
+      "median": {
+        "calls": 2,
+        "input": 1063,
+        "reply": 16,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1-flash",
+            "input": 236,
+            "reply": 10
+          },
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1-flash",
+            "input": 827,
+            "reply": 6
+          }
+        ]
+      },
+      "min": 1063,
+      "max": 1063,
+      "runs": [
+        {
+          "calls": 2,
+          "input": 1063,
+          "reply": 16,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 236,
+              "reply": 10
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 827,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1063,
+          "reply": 16,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 236,
+              "reply": 10
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 827,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1063,
+          "reply": 16,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 236,
+              "reply": 10
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 827,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1063,
+          "reply": 16,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 236,
+              "reply": 10
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 827,
+              "reply": 6
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1063,
+          "reply": 16,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 236,
+              "reply": 10
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1-flash",
+              "input": 827,
+              "reply": 6
+            }
+          ]
+        }
+      ]
+    },
+    "manualTest": {
+      "median": {
+        "calls": 2,
+        "input": 1256,
+        "reply": 38,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 547,
+            "reply": 31
+          },
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 709,
+            "reply": 7
+          }
+        ]
+      },
+      "min": 1255,
+      "max": 1256,
+      "runs": [
+        {
+          "calls": 2,
+          "input": 1255,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 547,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 708,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1256,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 547,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 709,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1256,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 547,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 709,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1256,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 547,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 709,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 1256,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 547,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 709,
+              "reply": 7
+            }
+          ]
+        }
+      ]
+    },
+    "delegated": {
+      "median": {
+        "calls": 3,
+        "input": 1562,
+        "reply": 73,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "claude-opus-4",
+            "input": 238,
+            "reply": 35
+          },
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 582,
+            "reply": 31
+          },
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 742,
+            "reply": 7
+          }
+        ]
+      },
+      "min": 1562,
+      "max": 1562,
+      "runs": [
+        {
+          "calls": 3,
+          "input": 1562,
+          "reply": 73,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 742,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 3,
+          "input": 1562,
+          "reply": 73,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 742,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 3,
+          "input": 1562,
+          "reply": 73,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 742,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 3,
+          "input": 1562,
+          "reply": 73,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 742,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 3,
+          "input": 1562,
+          "reply": 73,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 31
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 742,
+              "reply": 7
+            }
+          ]
+        }
+      ]
+    },
+    "recheck": {
+      "median": {
+        "calls": 5,
+        "input": 2767,
+        "reply": 87,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "claude-opus-4",
+            "input": 238,
+            "reply": 35
+          },
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 582,
+            "reply": 7
+          },
+          {
+            "phase": "prompt",
+            "model": "claude-opus-4",
+            "input": 588,
+            "reply": 7
+          },
+          {
+            "phase": "continue",
+            "model": "claude-opus-4",
+            "input": 607,
+            "reply": 31
+          },
+          {
+            "phase": "continue",
+            "model": "claude-opus-4",
+            "input": 752,
+            "reply": 7
+          }
+        ]
+      },
+      "min": 2767,
+      "max": 2767,
+      "runs": [
+        {
+          "calls": 5,
+          "input": 2767,
+          "reply": 87,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 7
+            },
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 588,
+              "reply": 7
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 607,
+              "reply": 31
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 752,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 5,
+          "input": 2767,
+          "reply": 87,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 7
+            },
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 588,
+              "reply": 7
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 607,
+              "reply": 31
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 752,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 5,
+          "input": 2767,
+          "reply": 87,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 7
+            },
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 588,
+              "reply": 7
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 607,
+              "reply": 31
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 752,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 5,
+          "input": 2767,
+          "reply": 87,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 7
+            },
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 588,
+              "reply": 7
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 607,
+              "reply": 31
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 752,
+              "reply": 7
+            }
+          ]
+        },
+        {
+          "calls": 5,
+          "input": 2767,
+          "reply": 87,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 238,
+              "reply": 35
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 582,
+              "reply": 7
+            },
+            {
+              "phase": "prompt",
+              "model": "claude-opus-4",
+              "input": 588,
+              "reply": 7
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 607,
+              "reply": 31
+            },
+            {
+              "phase": "continue",
+              "model": "claude-opus-4",
+              "input": 752,
+              "reply": 7
+            }
+          ]
+        }
+      ]
+    },
+    "fullHistory": {
+      "median": {
+        "calls": 1,
+        "input": 6531,
+        "reply": 10,
+        "rows": [
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 6531,
+            "reply": 10
+          }
+        ]
+      },
+      "min": 6531,
+      "max": 6531,
+      "runs": [
+        {
+          "calls": 1,
+          "input": 6531,
+          "reply": 10,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 6531,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 6531,
+          "reply": 10,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 6531,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 6531,
+          "reply": 10,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 6531,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 6531,
+          "reply": 10,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 6531,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 1,
+          "input": 6531,
+          "reply": 10,
+          "rows": [
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 6531,
+              "reply": 10
+            }
+          ]
+        }
+      ]
+    },
+    "compact": {
+      "median": {
+        "calls": 2,
+        "input": 6855,
+        "reply": 38,
+        "rows": [
+          {
+            "phase": "summary",
+            "model": "deepseek-v4.1",
+            "input": 3284,
+            "reply": 28
+          },
+          {
+            "phase": "prompt",
+            "model": "deepseek-v4.1",
+            "input": 3571,
+            "reply": 10
+          }
+        ]
+      },
+      "min": 6855,
+      "max": 6855,
+      "runs": [
+        {
+          "calls": 2,
+          "input": 6855,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "summary",
+              "model": "deepseek-v4.1",
+              "input": 3284,
+              "reply": 28
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 3571,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 6855,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "summary",
+              "model": "deepseek-v4.1",
+              "input": 3284,
+              "reply": 28
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 3571,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 6855,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "summary",
+              "model": "deepseek-v4.1",
+              "input": 3284,
+              "reply": 28
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 3571,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 6855,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "summary",
+              "model": "deepseek-v4.1",
+              "input": 3284,
+              "reply": 28
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 3571,
+              "reply": 10
+            }
+          ]
+        },
+        {
+          "calls": 2,
+          "input": 6855,
+          "reply": 38,
+          "rows": [
+            {
+              "phase": "summary",
+              "model": "deepseek-v4.1",
+              "input": 3284,
+              "reply": 28
+            },
+            {
+              "phase": "prompt",
+              "model": "deepseek-v4.1",
+              "input": 3571,
+              "reply": 10
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

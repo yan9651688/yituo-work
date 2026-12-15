@@ -15,7 +15,7 @@
 ## 开发与校验
 
 ```bash
-bun install
+bun install --frozen-lockfile
 bun run typecheck   # TypeScript 全仓零报错
 bun run test        # Vitest 单元与契约测试
 bun run exp:e6      # 按参考价模拟路由成本
@@ -27,3 +27,7 @@ bun run dev         # 启动桌面开发环境
 提交前请运行类型检查、单元测试和 E6 至 E8 本地实验。E6 会更新费用模拟报告，结果变化时请解释原因并提交报告。涉及界面或会话恢复时，请在隔离工作区运行 `bun run test:e2e`。
 
 E9 会产生实际费用，默认关闭，详见[实测记录](./docs/live-validation.md)。敏感信息和原始请求不得进入仓库或 CI。
+
+## 更新架构图
+
+运行路径、工具权限或持久化行为变化时，请同步更新[架构说明](./docs/architecture.md)和[架构数据](./design/architecture.json)。节点源码链接应固定到实现所在的提交。运行 `bun design/render-architecture.tsx` 生成中英文浅色和深色图，并检查标签及连线。交互版沿用同一份数据。
